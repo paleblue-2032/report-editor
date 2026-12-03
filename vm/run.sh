@@ -6,16 +6,16 @@
 # 初回は Windows のインストーラが起動する。インストール後に ./vm/run.sh で
 # 通常起動し、共有フォルダ (\\10.0.2.4\qemu) の report-editor.exe を実行する。
 set -euo pipefail
-cd "$(dirname "$0")"
-
+HERE=$(cd "$(dirname "$0")" && pwd)
+cd "$HERE"
 QEMU=/nix/store/7bqpkprnbfwvpfd6hylzywwifmsh5icb-qemu-10.2.4/bin/qemu-system-x86_64
 OVMF_CODE=/nix/store/k4b96rsdlykrk853frq61w5ahgkb668m-OVMF-202602-fd/FV/OVMF_CODE.fd
 SWTPM=/nix/store/kvxdp8a0hz6mjlq4ia9njjww5aqrql2a-swtpm-0.10.1/bin/swtpm
 
 DISK=win11.qcow2
 VARS=OVMF_VARS.fd
-ISO=win11.iso
-SHARE="$(cd .. && pwd)/dist"
+ISO="${ISO:-$HERE/win11.iso}"
+SHARE="$(cd "$HERE/.." && pwd)/dist"
 
 # TPM (Windows 11 requirement) via swtpm socket.
 TPMDIR=$(mktemp -d)
@@ -30,8 +30,9 @@ fi
 
 BOOT="${BOOT:-iso}"
 if [ "$BOOT" = "iso" ]; then
-  # Windows 11 の ISO は UDF なので、UEFI の CD-ROM デバイスを直接起動する。
-  BOOT_OPTS=(-drive file="$ISO",media=cdrom,if=none,id=cd0,readonly=on -device ide-cd,drive=cd0 -boot order=d)
+  # UEFI から確実に見えるよう、AHCI の CD-ROM として接続する。
+  BOOT_OPTS=(-drive file="$ISO",media=cdrom,if=none,id=cd0,readonly=on \
+    -device ich9-ahci,id=sata -device ide-cd,drive=cd0,bus=sata.2 -boot order=d)
 else
   BOOT_OPTS=(-boot order=c)
 fi

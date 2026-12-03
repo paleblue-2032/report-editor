@@ -321,6 +321,40 @@ impl App {
         self.request_preview();
     }
 
+    pub fn add_figure_from_path(&mut self, path: &std::path::Path) {
+        let Ok(bytes) = std::fs::read(path) else {
+            self.toast("画像を読み込めませんでした");
+            return;
+        };
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+        let mime = match ext.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            _ => "image/png",
+        };
+        let mut block = Block::new(BlockType::Figure);
+        block.image = format!("data:{mime};base64,{}", crate::util::base64_encode(&bytes));
+        block.image_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        block.width_cm = 15.0;
+        block.has_header = false;
+        let insert_at = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.doc.blocks.iter().position(|b| &b.id == id))
+            .map(|i| i + 1)
+            .unwrap_or(self.doc.blocks.len());
+        self.selected = Some(block.id.clone());
+        self.doc.blocks.insert(insert_at, block);
+        self.request_preview();
+    }
+
     pub fn pick_image(&mut self, block_index: usize) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("画像", &["png", "jpg", "jpeg", "gif"])
@@ -515,6 +549,39 @@ impl eframe::App for App {
             self.open_dialog(crate::ui::dialogs::DialogKind::ExportPdf);
         }
 
+        // Dropping image files adds figure blocks.
+        let dropped: Vec<egui::DroppedFile> = ctx.input(|i| i.raw.dropped_files.clone());
+        for file in dropped {
+            if let Some(path) = file.path {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif") {
+                    self.add_figure_from_path(&path);
+                } else if ext == "docx" {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok(doc) = crate::docx::import::import(&bytes) {
+                            self.doc = doc;
+                            self.selected = None;
+                            self.request_preview();
+                            self.toast("docx を取り込みました");
+                        }
+                    }
+                } else if ext == "json" {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok(doc) = serde_json::from_slice::<Doc>(&bytes) {
+                            self.doc = doc;
+                            self.path = Some(path.clone());
+                            self.selected = None;
+                            self.request_preview();
+                        }
+                    }
+                }
+            }
+        }
+
         if self.preview_dirty {
             // Debounce: wait until the user pauses typing.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -609,6 +676,39 @@ impl eframe::App for App {
         crate::ui::dialogs::dialog(self, ctx);
 
         // Debounced preview rebuild: wait 300ms after the last edit.
+        // Dropping image files adds figure blocks.
+        let dropped: Vec<egui::DroppedFile> = ctx.input(|i| i.raw.dropped_files.clone());
+        for file in dropped {
+            if let Some(path) = file.path {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif") {
+                    self.add_figure_from_path(&path);
+                } else if ext == "docx" {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok(doc) = crate::docx::import::import(&bytes) {
+                            self.doc = doc;
+                            self.selected = None;
+                            self.request_preview();
+                            self.toast("docx を取り込みました");
+                        }
+                    }
+                } else if ext == "json" {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok(doc) = serde_json::from_slice::<Doc>(&bytes) {
+                            self.doc = doc;
+                            self.path = Some(path.clone());
+                            self.selected = None;
+                            self.request_preview();
+                        }
+                    }
+                }
+            }
+        }
+
         if self.preview_dirty {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
