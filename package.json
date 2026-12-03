@@ -1,0 +1,13 @@
+{
+  "name": "report-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "高専レポート用 GUI エディタ (docx / PDF 出力, 数式対応)",
+  "scripts": {
+    "build:linux": "CGO_ENABLED=0 go build -o dist/report-editor ./cmd/report-editor",
+    "build:windows": "CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags \"-H=windowsgui -s -w\" -o dist/report-editor.exe ./cmd/report-editor",
+    "build:windows:console": "CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/report-editor-console.exe ./cmd/report-editor",
+    "test": "go test ./...",
+    "vet": "go vet ./..."
+  }
+}
