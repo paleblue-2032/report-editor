@@ -52,7 +52,6 @@
       </ImageInstall>
       <UserData>
         <AcceptEula>true</AcceptEula>
-        <ProductKey><Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key></ProductKey>
       </UserData>
     </component>
   </settings>
@@ -86,6 +85,10 @@
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>1</Order>
           <CommandLine>cmd /c echo ready &gt; C:\ready.txt</CommandLine>
+        </SynchronousCommand>
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>2</Order>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri http://10.0.2.2:8765/report-editor-windows.zip -OutFile C:\re.zip; Expand-Archive -Path C:\re.zip -DestinationPath C:\report-editor -Force; Get-ChildItem C:\report-editor -Recurse | Unblock-File"</CommandLine>
         </SynchronousCommand>
       </FirstLogonCommands>
     </component>
