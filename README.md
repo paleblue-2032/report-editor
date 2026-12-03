@@ -15,11 +15,15 @@
 
 ## 起動
 
+Windows: `dist/report-editor.exe` を実行（`dist/fonts/` を同じ場所に置く）。
+
+Linux / NixOS:
+
 ```bash
-cargo run --release
+cargo run --release        # または nix develop -c cargo run --release
 ```
 
-NixOS では `nix develop` で依存入りのシェルが使える。
+Windows 版は `nix build .#windows` でクロスビルドできる。
 
 ## 操作
 
@@ -30,8 +34,12 @@ NixOS では `nix develop` で依存入りのシェルが使える。
 | 右ペイン | A4 プレビュー（◀▶ でページ送り） |
 | 上部 | 新規 / 開く / 保存 / docx / PDF |
 
+ショートカット: `Ctrl+S` 保存 / `Ctrl+N` 新規 / `Ctrl+O` 開く /
+`Ctrl+E` docx 書き出し / `Ctrl+P` PDF 書き出し。
+
 - 本文中に `$...$` と書くと数式になります。
 - 「開く」は `.report.json`（保存形式）と `.docx` の両方を読めます。
+- 図は「画像を選択」で読み込み、幅スライダーで大きさを変えます。
 - 数式ブロックは TeX 風の式をそのまま入力できます。
 
 ## 書式について

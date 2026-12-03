@@ -28,3 +28,7 @@ anyhow = "1"
 [profile.release]
 opt-level = 2
 lto = "thin"
+
+[dev-dependencies]
+quick-xml = "0.37"
+zip = "2"
