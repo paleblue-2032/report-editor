@@ -4,7 +4,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 )
 
@@ -16,7 +18,7 @@ func openFileDialog(kind string) (string, error) {
 		args := []string{"--file-selection", "--title=開く"}
 		switch kind {
 		case "report":
-			args = append(args, "--file-filter=レポート (*.json)|*.json")
+			args = append(args, "--file-filter=レポート (*.json;*.docx)|*.json *.docx", "--file-filter=Word (*.docx)|*.docx", "--file-filter=JSON (*.json)|*.json")
 		case "docx":
 			args = append(args, "--file-filter=Word (*.docx)|*.docx")
 		case "image":
@@ -38,7 +40,20 @@ func saveFileDialog(kind, suggested string) (string, error) {
 			return trimNL(string(out)), nil
 		}
 	}
-	return "", fmt.Errorf("ダイアログを利用できません（%s）", runtime.GOOS)
+	// Fallback for development: write to ~/Documents so the flow stays usable.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("ダイアログを利用できません（%s）", runtime.GOOS)
+	}
+	dir := filepath.Join(home, "Documents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	name := suggested
+	if name == "" {
+		name = "report"
+	}
+	return filepath.Join(dir, name), nil
 }
 
 func trimNL(s string) string {

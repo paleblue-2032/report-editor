@@ -194,12 +194,16 @@ func parseDocument(docXML []byte, rels map[string]string, files map[string]*zip.
 		}
 		// Figure captions directly after an image block.
 		if len(blocks) > 0 && blocks[len(blocks)-1].Type == model.TypeFigure && strings.HasPrefix(text, "図") {
-			blocks[len(blocks)-1].Caption = text
+			label, rest := splitLabelAndCaption(text, "図")
+			blocks[len(blocks)-1].Label = label
+			blocks[len(blocks)-1].Caption = rest
 			continue
 		}
 		if tblCaptionPending {
 			if len(blocks) > 0 && blocks[len(blocks)-1].Type == model.TypeTable {
-				blocks[len(blocks)-1].Caption = text
+				label, rest := splitLabelAndCaption(text, "表")
+				blocks[len(blocks)-1].Label = label
+				blocks[len(blocks)-1].Caption = rest
 			}
 			tblCaptionPending = false
 			continue
@@ -209,11 +213,11 @@ func parseDocument(docXML []byte, rels map[string]string, files map[string]*zip.
 			continue
 		}
 		if strings.HasPrefix(text, "・") {
-			blocks = append(blocks, model.Block{ID: model.NewBlock(model.TypeBullet).ID, Type: model.TypeBullet, Content: parseRuns(p, false)})
+			blocks = append(blocks, model.Block{ID: model.NewBlock(model.TypeBullet).ID, Type: model.TypeBullet, Content: model.RichText{{Text: strings.TrimPrefix(text, "・")}}})
 			continue
 		}
 		if strings.HasPrefix(text, "（") && strings.Contains(text, "）") {
-			blocks = append(blocks, model.Block{ID: model.NewBlock(model.TypeList).ID, Type: model.TypeList, Content: parseRuns(p, false)})
+			blocks = append(blocks, model.Block{ID: model.NewBlock(model.TypeList).ID, Type: model.TypeList, Content: model.RichText{{Text: stripListMarker(text)}}})
 			continue
 		}
 		blocks = append(blocks, model.Block{ID: model.NewBlock(model.TypeP).ID, Type: model.TypeP, Content: parseRuns(p, false)})
@@ -238,6 +242,23 @@ func tblCounter(blocks *[]model.Block) int {
 		}
 	}
 	return n
+}
+
+// stripListMarker removes an existing "（1）" prefix so auto-numbering does not
+// produce "（3） （3） ...".
+func stripListMarker(s string) string {
+	re := regexp.MustCompile(`^\s*（\d+）\s*`)
+	return strings.TrimSpace(re.ReplaceAllString(s, ""))
+}
+
+// splitLabelAndCaption splits "図6a　R = 100 [Ω]..." into ("図6a", "R = 100 [Ω]...").
+func splitLabelAndCaption(s, kind string) (string, string) {
+	re := regexp.MustCompile(`^(` + regexp.QuoteMeta(kind) + `\s*[0-9]+[a-zA-Z]?)\s*`)
+	m := re.FindStringSubmatch(s)
+	if m == nil {
+		return "", strings.TrimSpace(s)
+	}
+	return strings.TrimSpace(m[1]), strings.TrimSpace(s[len(m[0]):])
 }
 
 func afterColon(s string) string {

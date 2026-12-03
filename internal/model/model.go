@@ -126,6 +126,20 @@ func (r RichText) Plain() string {
 	return sb.String()
 }
 
+// CaptionText returns the full caption line including its figure/table label.
+func CaptionText(label, caption string) string {
+	label = strings.TrimSpace(label)
+	caption = strings.TrimSpace(caption)
+	switch {
+	case label != "" && caption != "":
+		return label + "\u3000" + caption
+	case label != "":
+		return label
+	default:
+		return caption
+	}
+}
+
 // MathSource returns the TeX source for an equation block: the first math run
 // if present, otherwise the plain text (so users can paste TeX directly).
 func (r RichText) MathSource() string {

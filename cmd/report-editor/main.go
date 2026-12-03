@@ -51,19 +51,31 @@ func main() {
 	mux.HandleFunc("/api/export/html", s.handleExportHTML)
 	mux.HandleFunc("/api/preview", s.handlePreview)
 	mux.HandleFunc("/api/labels", s.handleLabels)
+	mux.HandleFunc("/api/math", s.handleMath)
 	mux.HandleFunc("/api/image", s.handleImage)
 	mux.HandleFunc("/api/import/docx", s.handleImportDocx)
 	mux.HandleFunc("/api/dialog/open", s.handleDialogOpen)
 	mux.HandleFunc("/api/dialog/save", s.handleDialogSave)
 	mux.Handle("/", s.staticHandler())
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	// A stable port keeps localStorage (the autosaved draft) across launches;
+	// if it is taken, fall back to a random free port.
+	ln, err := net.Listen("tcp", "127.0.0.1:47821")
 	if err != nil {
-		panic(err)
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			panic(err)
+		}
 	}
 	s.addr = ln.Addr().String()
 	url := "http://" + s.addr + "/"
 	fmt.Println(url)
+
+	go func() {
+		if err := http.Serve(ln, mux); err != nil {
+			fmt.Fprintln(os.Stderr, "server:", err)
+		}
+	}()
 
 	if runtime.GOOS == "windows" {
 		runNative(url)
@@ -74,9 +86,7 @@ func main() {
 		time.Sleep(150 * time.Millisecond)
 		openBrowser(url)
 	}()
-	if err := http.Serve(ln, mux); err != nil {
-		panic(err)
-	}
+	select {}
 }
 
 func openBrowser(url string) {
@@ -144,8 +154,9 @@ func (s *server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	forPrint := r.URL.Query().Get("print") == "1"
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, html.Render(&doc, true))
+	io.WriteString(w, html.Render(&doc, forPrint))
 }
 
 func (s *server) handleExportDocx(w http.ResponseWriter, r *http.Request) {
@@ -247,22 +258,31 @@ func (s *server) handleOpen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	var doc model.Doc
 	data, err := os.ReadFile(req.Path)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		writeErr(w, err)
-		return
+	var doc *model.Doc
+	if strings.EqualFold(filepath.Ext(req.Path), ".docx") {
+		doc, err = importDocx(data)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+	} else {
+		doc = &model.Doc{}
+		if err := json.Unmarshal(data, doc); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	s.mu.Lock()
-	s.doc = &doc
+	s.doc = doc
 	s.path = req.Path
 	s.dirty = false
 	s.mu.Unlock()
-	writeJSON(w, map[string]interface{}{"doc": &doc, "path": req.Path})
+	writeJSON(w, map[string]interface{}{"doc": doc, "path": req.Path})
 }
 
 func (s *server) loadDoc(path string) error {

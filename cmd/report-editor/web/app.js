@@ -262,6 +262,17 @@ function richEditor(block) {
     }
   });
   editor.addEventListener("paste", (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (items) {
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          e.preventDefault();
+          const file = item.getAsFile();
+          if (file) insertImageBlock(file);
+          return;
+        }
+      }
+    }
     e.preventDefault();
     const text = e.clipboardData.getData("text/plain");
     document.execCommand("insertText", false, text);
@@ -279,7 +290,7 @@ function fillEditor(editor, block) {
       chip.className = "chip-math";
       chip.dataset.run = String(i);
       chip.title = run.math;
-      chip.textContent = prettyMath(run.math);
+      renderMathInto(chip, run.math, false);
       chip.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -313,23 +324,18 @@ function readEditor(editor) {
       return;
     }
     if (node.classList && node.classList.contains("chip-math")) {
-      const idx = Number(node.dataset.run);
-      const block = editor._block;
-      let math = node.title || "";
-      if (block && block.content && block.content[idx] && block.content[idx].math) {
-        math = block.content[idx].math;
-      }
-      runs.push({ math });
+      runs.push({ math: node.title || node.dataset.tex || "" });
       return;
     }
     const text = node.textContent || "";
     if (!text) return;
     const run = { text };
     const style = node.style || {};
-    if (style.fontWeight === "700") run.bold = true;
-    if (style.fontStyle === "italic") run.italic = true;
-    if (style.verticalAlign === "sub") run.sub = true;
-    if (style.verticalAlign === "super") run.sup = true;
+    const tag = (node.tagName || "").toLowerCase();
+    if (style.fontWeight === "700" || tag === "b" || tag === "strong") run.bold = true;
+    if (style.fontStyle === "italic" || tag === "i" || tag === "em") run.italic = true;
+    if (style.verticalAlign === "sub" || tag === "sub") run.sub = true;
+    if (style.verticalAlign === "super" || tag === "sup") run.sup = true;
     runs.push(run);
   });
   return runs;
@@ -366,8 +372,8 @@ function tryConvertInlineMath(editor, block) {
 
   const chip = document.createElement("span");
   chip.className = "chip-math";
-  chip.textContent = prettyMath(inner);
   chip.title = inner;
+  renderMathInto(chip, inner, false);
   block.content = readEditorRaw(editor, { [chip]: inner });
   chip.addEventListener("click", (e) => {
     e.preventDefault();
@@ -407,14 +413,30 @@ function readEditorRaw(editor, extra) {
 function equationBlock(block) {
   const el = document.createElement("div");
   el.className = "math-block";
-  el.textContent = block.content && block.content[0] && block.content[0].math
-    ? block.content[0].math
-    : "$ クリックして数式を入力 $";
   el.title = "クリックで編集";
+  const tex = block.content && block.content[0] ? block.content[0].math || "" : "";
+  renderMathInto(el, tex, true);
   el.addEventListener("click", () => {
     openMathPopover(block, 0, el, true);
   });
   return el;
+}
+
+// renderMathInto replaces an element with typeset math (MathML) and keeps the
+// TeX source available for editing.
+function renderMathInto(el, tex, display) {
+  if (!tex) {
+    el.innerHTML = '<span class="math-hint">クリックして数式を入力</span>';
+    return;
+  }
+  el.dataset.tex = tex;
+  api.post("/api/math", { tex, display: !!display })
+    .then((res) => {
+      if (el.dataset.tex === tex) el.innerHTML = res.mathml;
+    })
+    .catch(() => {
+      el.textContent = tex;
+    });
 }
 
 function figureBlock(block) {
@@ -439,6 +461,25 @@ function figureBlock(block) {
   const label = document.createElement("span");
   label.textContent = (block.caption || labelFor(block)) || "";
   meta.appendChild(label);
+  // Inline width slider: drag to resize the figure without opening a dialog.
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = "2";
+  range.max = "17";
+  range.step = "0.1";
+  range.value = String(block.widthCm || 15);
+  const val = document.createElement("span");
+  val.textContent = Number(block.widthCm || 15).toFixed(1) + "cm";
+  range.addEventListener("input", () => {
+    block.widthCm = Number(range.value);
+    val.textContent = Number(range.value).toFixed(1) + "cm";
+    const img = preview.querySelector("img");
+    if (img) img.style.width = range.value + "cm";
+    markDirty();
+    renderPreview();
+  });
+  range.addEventListener("click", (e) => e.stopPropagation());
+  meta.append(range, val);
   wrap.appendChild(meta);
   return wrap;
 }
@@ -659,19 +700,9 @@ function openMathPopover(block, runIndex, anchorEl, isBlock) {
 
 function renderMathLive() {
   const tex = $("#math-src").value;
-  fetch("/api/preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      version: 1,
-      title: "",
-      blocks: [{ id: "m", type: "equation", content: [{ math: tex }] }],
-    }),
-  })
-    .then((r) => r.text())
-    .then((html) => {
-      const match = html.match(/<div class="equation">([\s\S]*?)<\/div>/);
-      $("#math-live").innerHTML = match ? match[1] : escapeHtml(tex);
+  api.post("/api/math", { tex, display: true })
+    .then((res) => {
+      $("#math-live").innerHTML = res.mathml;
     })
     .catch(() => {
       $("#math-live").textContent = tex;
@@ -686,7 +717,12 @@ function applyMath() {
   if (isBlock) {
     block.content = tex ? [{ math: tex }] : [];
     markDirty();
-    refreshLabels().then(renderAll);
+    refreshLabels().then(() => {
+      const el = document.querySelector(`.block[data-id="${block.id}"] .math-block`);
+      if (el) renderMathInto(el, tex, true);
+      renderOutline();
+      renderPreview();
+    });
     $("#math-popover").classList.add("hidden");
     return;
   }
@@ -696,8 +732,8 @@ function applyMath() {
       chip.remove();
     } else {
       chip.title = tex;
-      chip.textContent = prettyMath(tex);
-      if (state.mathTarget.el) state.mathTarget.el.title = tex;
+      chip.title = tex;
+      renderMathInto(chip, tex, false);
     }
     const editor = chip.closest(".editor-rich");
     if (editor) {
@@ -850,6 +886,26 @@ async function openDoc() {
   }
 }
 
+async function insertImageBlock(file) {
+  const form = new FormData();
+  form.append("image", file);
+  try {
+    const res = await fetch("/api/image", { method: "POST", body: form });
+    const data = await res.json();
+    const block = { id: uid(), type: "figure", image: data.dataUrl, widthCm: 15, caption: "" };
+    const selIdx = state.doc.blocks.findIndex((b) => b.id === state.selected);
+    if (selIdx >= 0) state.doc.blocks.splice(selIdx + 1, 0, block);
+    else state.doc.blocks.push(block);
+    state.selected = block.id;
+    markDirty();
+    await refreshLabels();
+    renderAll();
+    openFigurePopover(block);
+  } catch (err) {
+    toast("画像を取り込めませんでした", true);
+  }
+}
+
 async function importDocxFile(file) {
   const form = new FormData();
   form.append("docx", file);
@@ -910,6 +966,60 @@ async function newDoc() {
 
 // ---- wiring ----------------------------------------------------------------
 
+function activeRichEditor() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  let node = sel.anchorNode;
+  while (node && node !== document.body) {
+    if (node.classList && node.classList.contains("editor-rich")) return node;
+    node = node.parentNode;
+  }
+  return null;
+}
+
+function applyFormat(kind) {
+  const editor = activeRichEditor();
+  if (!editor) {
+    toast("本文を選択してから使ってください", true);
+    return;
+  }
+  editor.focus();
+  if (kind === "bold") document.execCommand("bold");
+  else if (kind === "italic") document.execCommand("italic");
+  else if (kind === "sub") document.execCommand("subscript");
+  else if (kind === "sup") document.execCommand("superscript");
+  else if (kind === "clear") {
+    document.execCommand("removeFormat");
+    document.execCommand("subscript", false, null);
+    document.execCommand("superscript", false, null);
+  } else if (kind === "math") {
+    const sel = window.getSelection();
+    const text = sel.toString();
+    if (!text) {
+      toast("数式にしたい文字を選択してください", true);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const chip = document.createElement("span");
+    chip.className = "chip-math";
+    chip.title = text;
+    renderMathInto(chip, text, false);
+    range.deleteContents();
+    range.insertNode(chip);
+    const after = document.createRange();
+    after.setStartAfter(chip);
+    after.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(after);
+  }
+  const block = editor._block;
+  if (block) {
+    block.content = readEditor(editor);
+    markDirty();
+    renderPreview();
+  }
+}
+
 function bind() {
   $("#title-input").addEventListener("input", (e) => {
     state.doc.title = e.target.value;
@@ -924,6 +1034,10 @@ function bind() {
   document.querySelectorAll("#addbar button").forEach((btn) => {
     btn.onclick = () => addBlock(btn.dataset.add);
   });
+  document.querySelectorAll("#formatbar button").forEach((btn) => {
+    btn.onmousedown = (e) => e.preventDefault(); // keep the selection
+    btn.onclick = () => applyFormat(btn.dataset.fmt);
+  });
   $("#btn-new").onclick = newDoc;
   $("#btn-open").onclick = openDoc;
   $("#btn-save").onclick = () => saveDoc(false);
@@ -934,6 +1048,12 @@ function bind() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       saveDoc(false);
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+      if (activeRichEditor()) { e.preventDefault(); applyFormat("bold"); }
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+      if (activeRichEditor()) { e.preventDefault(); applyFormat("italic"); }
     }
   });
 
@@ -1032,6 +1152,20 @@ function bind() {
     $("#table-popover").classList.add("hidden");
   };
 
+  document.addEventListener("paste", (e) => {
+    if (activeRichEditor()) return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.startsWith("image/")) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (file) insertImageBlock(file);
+        return;
+      }
+    }
+  });
+
   // drag & drop docx/image onto the canvas
   const canvas = $("#canvas");
   canvas.addEventListener("dragover", (e) => { e.preventDefault(); });
@@ -1047,16 +1181,7 @@ function bind() {
         toast("取り込み失敗: " + err.message, true);
       }
     } else if (file.type.startsWith("image/")) {
-      const form = new FormData();
-      form.append("image", file);
-      const res = await fetch("/api/image", { method: "POST", body: form });
-      const data = await res.json();
-      const block = { id: uid(), type: "figure", image: data.dataUrl, widthCm: 15, caption: "" };
-      state.doc.blocks.push(block);
-      markDirty();
-      await refreshLabels();
-      renderAll();
-      openFigurePopover(block);
+      await insertImageBlock(file);
     }
   });
 

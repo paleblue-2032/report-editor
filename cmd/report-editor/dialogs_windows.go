@@ -55,7 +55,7 @@ const (
 func filter(kind string) (string, string) {
 	switch kind {
 	case "report":
-		return "レポート (*.report.json)\x00*.report.json\x00JSON (*.json)\x00*.json\x00\x00", "report.json"
+		return "レポート (*.report.json;*.docx)\x00*.report.json;*.docx\x00JSON (*.json)\x00*.json\x00Word 文書 (*.docx)\x00*.docx\x00\x00", "report.json"
 	case "docx":
 		return "Word 文書 (*.docx)\x00*.docx\x00\x00", "docx"
 	case "pdf":

@@ -69,16 +69,10 @@ func Render(doc *model.Doc, forPrint bool) string {
 				}
 				sb.WriteString(fmt.Sprintf(`<img src="%s" style="width:%.2fcm">`, b.Image, width))
 			}
-			caption := b.Caption
-			if caption == "" {
-				caption = labels[b.ID]
-			}
+			caption := model.CaptionText(captionLabel(b.Label, labels[b.ID]), b.Caption)
 			sb.WriteString(`<figcaption>` + escape(caption) + `</figcaption></figure>`)
 		case model.TypeTable:
-			caption := b.Caption
-			if caption == "" {
-				caption = labels[b.ID]
-			}
+			caption := model.CaptionText(captionLabel(b.Label, labels[b.ID]), b.Caption)
 			if caption != "" {
 				sb.WriteString(`<div class="table-caption">` + escape(caption) + `</div>`)
 			}
@@ -107,6 +101,13 @@ func Render(doc *model.Doc, forPrint bool) string {
 	}
 	sb.WriteString(`</body></html>`)
 	return sb.String()
+}
+
+func captionLabel(explicit, auto string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return explicit
+	}
+	return auto
 }
 
 func inline(rt model.RichText) string {
