@@ -1,5 +1,8 @@
-/dist/
-/result
+/target
+/.vm
 *.exe
-*.test
-.DS_Store
+*.report.json
+/vm/*.iso
+/vm/*.qcow2
+/vm/OVMF_VARS.fd
+/vm/tpm
