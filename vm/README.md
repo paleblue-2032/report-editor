@@ -1,7 +1,11 @@
 # Windows VM での動作確認
 
-このディレクトリは、Windows 実機の代わりにアプリを試すための QEMU 環境。
+このディレクトリは、Windows 実機の代わりにアプリを試すための VM 環境。
 **配布物（`dist/`）には含まれない**開発用の道具。
+
+- VirtualBox で確認する手順: [VIRTUALBOX.md](./VIRTUALBOX.md)（推奨）
+- QEMU で確認する手順: このファイル（Microsoft の ISO は UDF ブートのため
+  QEMU の UEFI では起動できないことがある）
 
 ## 構成
 
