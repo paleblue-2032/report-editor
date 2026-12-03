@@ -161,7 +161,7 @@ fn cover(doc: &Doc) -> String {
     s.push_str("#block(height: 60mm)\n");
     s.push_str("#align(right + top)[\n");
     s.push_str("  #set text(size: 12pt)\n");
-    s.push_str("  #set par(justify: false, leading: 10pt)\n");
+    s.push_str("  #set par(justify: false, leading: 10pt, spacing: 12pt)\n");
     let rows = [
         ("実験日", &doc.meta.experiment_date),
         ("提出日", &doc.meta.submit_date),
@@ -173,7 +173,7 @@ fn cover(doc: &Doc) -> String {
             continue;
         }
         s.push_str(&format!(
-            "  #block(above: 5pt)[#box(width: 22mm)[{}]：{}]\n",
+            "  #block(above: 6pt, below: 0pt)[#box(width: 24mm, align(right)[{}])：{}]\n",
             spaced(label),
             typst_escape(value)
         ));

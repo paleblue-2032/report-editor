@@ -136,6 +136,28 @@ pub fn block_list(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn rich_editor(ui: &mut egui::Ui, block: &mut crate::model::Block, pending: &mut Pending, idx: usize) {
+    // Inline math runs get their own row of chips so they can be reopened.
+    let math_runs: Vec<(usize, String)> = block
+        .content
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| !r.math.is_empty())
+        .map(|(i, r)| (i, r.math.clone()))
+        .collect();
+    if !math_runs.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("数式:").small().weak());
+            for (run_index, tex) in math_runs {
+                if ui
+                    .small_button(format!("$ {} $", tex))
+                    .on_hover_text("クリックで編集")
+                    .clicked()
+                {
+                    pending.open_math = Some((idx, Some(run_index)));
+                }
+            }
+        });
+    }
     let mut plain = block.plain();
     let rows = if plain.len() > 80 { 3 } else { 1 };
     let response = ui.add(

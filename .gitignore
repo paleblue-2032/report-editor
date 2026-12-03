@@ -6,3 +6,6 @@
 /vm/*.qcow2
 /vm/OVMF_VARS.fd
 /vm/tpm
+/dist/
+/vm/*.log
+/vm/isodir/

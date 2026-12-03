@@ -55,6 +55,6 @@ exec "$QEMU" \
   -device qemu-xhci \
   -device usb-tablet \
   -virtfs local,path="$SHARE",mount_tag=share,security_model=none,id=share \
-  -chardev stdio,id=char0,mux=on,signal=off \
-  -serial chardev:char0 \
+  -monitor unix:/tmp/report-editor-vm.monitor,server,nowait \
+  -serial file:/tmp/report-editor-vm.serial \
   "${DISPLAY_OPTS[@]}"

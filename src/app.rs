@@ -496,6 +496,25 @@ pub fn runs_from_plain(text: &str) -> Vec<Run> {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
+            self.open_dialog(crate::ui::dialogs::DialogKind::SaveDoc);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
+            self.doc = Doc::new_report();
+            self.path = None;
+            self.selected = None;
+            self.request_preview();
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.open_dialog(crate::ui::dialogs::DialogKind::OpenDoc);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::E)) {
+            self.open_dialog(crate::ui::dialogs::DialogKind::ExportDocx);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::P)) {
+            self.open_dialog(crate::ui::dialogs::DialogKind::ExportPdf);
+        }
+
         if self.preview_dirty {
             // Debounce: wait until the user pauses typing.
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
