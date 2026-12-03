@@ -31,7 +31,7 @@ body {
   margin: 0;
 }
 .cover .meta { margin-top: 105mm; padding-left: 55mm; }
-.cover .meta-row { font-size: 12pt; line-height: 20.8pt; white-space: nowrap; }
+.cover .meta-row { font-size: 12pt; line-height: 18pt; white-space: nowrap; }
 .cover .meta-label { letter-spacing: 0; }
 
 .body { padding: 0; }
