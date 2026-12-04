@@ -1,0 +1,33 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/fonts | Out-Null
+          Copy-Item target/release/report-editor.exe dist/
+          Copy-Item assets/fonts/*.ttf dist/fonts/
+          Copy-Item assets/fonts/OFL*.txt dist/fonts/
+          Compress-Archive -Path dist/* -DestinationPath report-editor-windows.zip -Force
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            report-editor-windows.zip
+            dist/report-editor.exe

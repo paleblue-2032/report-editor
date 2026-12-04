@@ -18,7 +18,9 @@
 
 ## 起動
 
-Windows: `dist/report-editor.exe` を実行（`dist/fonts/` を同じ場所に置く）。
+Windows: [Releases](https://github.com/paleblue-2032/report-editor/releases) の
+`report-editor-windows.zip` を展開し、`report-editor.exe` を実行する（`fonts/` も同梱）。
+手元でビルドする場合は `dist/report-editor.exe`（`dist/fonts/` を同じ場所に置く）。
 
 Linux / NixOS:
 
@@ -27,6 +29,8 @@ cargo run --release        # または nix develop -c cargo run --release
 ```
 
 Windows 版は `nix build .#windows` でクロスビルドできる。
+`v*` タグを push すると GitHub Actions が Windows 版をビルドし、
+exe とフォントの zip を GitHub Releases に添付する。
 
 ## 操作
 
