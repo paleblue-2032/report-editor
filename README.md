@@ -18,19 +18,17 @@
 
 ## 起動
 
-Windows: [Releases](https://github.com/paleblue-2032/report-editor/releases) の
-`report-editor-windows.zip` を展開し、`report-editor.exe` を実行する（`fonts/` も同梱）。
-手元でビルドする場合は `dist/report-editor.exe`（`dist/fonts/` を同じ場所に置く）。
+[Releases](https://github.com/paleblue-2032/report-editor/releases) から
+`report-editor.exe` をダウンロードして実行する。UI のフォントは exe に埋め込んである。
 
-Linux / NixOS:
+手元でビルドする場合:
 
-```bash
-cargo run --release        # または nix develop -c cargo run --release
+```powershell
+cargo run --release
 ```
 
-Windows 版は `nix build .#windows` でクロスビルドできる。
 `v*` タグを push すると GitHub Actions が Windows 版をビルドし、
-exe とフォントの zip を GitHub Releases に添付する。
+exe を GitHub Releases に添付する。
 
 ## 操作
 
@@ -60,15 +58,15 @@ PDF は Typst で組むため、Word の組版と完全一致はしないが、�
 
 ## フォント
 
-元レポートに合わせ、本文は Times New Roman + MS 明朝 で組む。
+元レポートに合わせ、本文は Times New Roman + MS 明朝（Windows 標準）で組む。
 どちらも無い環境では、同梱の Libertinus Serif / BIZ UD Mincho（MS 明朝とメトリクス互換）
-で代替する。UI には BIZ UD Gothic（SIL OFL, `assets/fonts/`）を使う。
+で代替する。UI の日本語は BIZ UD Gothic（SIL OFL, `assets/fonts/`）を exe に埋め込んでいる。
 
 ## 開発
 
-```bash
+```powershell
 cargo test     # モデル / 数式パーサ / docx / 取り込み
-cargo clippy
+cargo clippy --all-targets
 ```
 
 - `src/model` — ドキュメントモデルと TeX 風数式パーサ（Typst / OMML 出力）

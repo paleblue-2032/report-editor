@@ -61,43 +61,15 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut fonts = egui::FontDefinitions::default();
-        // Japanese text needs a CJK font. Prefer the bundled BIZ UD Gothic so
-        // the UI looks the same on every platform, then fall back to system
-        // fonts when present.
-        let mut cjk = None;
-        'bundled: for dir in crate::util::font_dirs() {
-            for name in ["BIZUDGothic-Regular.ttf", "BIZUDPGothic-Regular.ttf"] {
-                if let Ok(data) = std::fs::read(dir.join(name)) {
-                    cjk = Some(data);
-                    break 'bundled;
-                }
-            }
-        }
-        if cjk.is_none() {
-            for path in [
-                "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-                "/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
-                "/nix/store/x64izksg1yps3q500dgqd0n7k5djryib-noto-fonts-cjk-serif-2.003/share/fonts/opentype/noto-cjk/NotoSerifCJK-VF.otf.ttc",
-            ] {
-                if let Ok(data) = std::fs::read(path) {
-                    cjk = Some(data);
-                    break;
-                }
-            }
-        }
-        if cjk.is_none()
-            && let Some(font) = std::env::var_os("REPORT_EDITOR_CJK_FONT")
-        {
-            cjk = std::fs::read(font).ok();
-        }
-        if let Some(data) = cjk {
-            fonts.font_data.insert(
-                "cjk".into(),
-                std::sync::Arc::new(egui::FontData::from_owned(data)),
-            );
-            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                fonts.families.entry(family).or_default().push("cjk".into());
-            }
+        // Embed the UI font so the exe works without a fonts/ directory.
+        fonts.font_data.insert(
+            "cjk".into(),
+            std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+                "../assets/fonts/BIZUDGothic-Regular.ttf"
+            ))),
+        );
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push("cjk".into());
         }
         cc.egui_ctx.set_fonts(fonts);
         crate::ui::textures::set_context(&cc.egui_ctx);

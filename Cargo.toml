@@ -5,7 +5,7 @@ edition = "2024"
 description = "高専レポート用 GUI エディタ (docx / PDF をアプリ内で生成)"
 
 [dependencies]
-eframe = { version = "0.33", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.33"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 serde = { version = "1", features = ["derive"] }
