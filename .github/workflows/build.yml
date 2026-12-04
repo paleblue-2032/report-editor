@@ -3,39 +3,15 @@ name: build
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install GUI dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
-            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxcb1-dev \
-            pkg-config cmake
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
       - run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: report-editor-linux
-          path: target/release/report-editor
-
-  windows:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - run: nix build .#windows --print-out-paths
-      - name: Collect artifact
-        run: |
-          out=$(nix build .#windows --print-out-paths)
-          mkdir -p artifact
-          cp "$out/bin/report-editor.exe" artifact/
-          cp -r "$out/bin/fonts" artifact/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: report-editor-windows
-          path: artifact/
