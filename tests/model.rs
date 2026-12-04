@@ -1,7 +1,10 @@
-use report_editor::model::{caption_text, math, Block, BlockType, Doc, Labels, Run};
+use report_editor::model::{Block, BlockType, Doc, Labels, Run, caption_text, math};
 
 fn run(text: &str) -> Run {
-    Run { text: text.into(), ..Default::default() }
+    Run {
+        text: text.into(),
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -11,7 +14,12 @@ fn labels_number_headings_and_lists() {
     h1a.content = vec![run("目的")];
     let mut h1b = Block::new(BlockType::H1);
     h1b.content = vec![run("検討課題")];
-    doc.blocks = vec![h1a, Block::new(BlockType::List), h1b, Block::new(BlockType::Figure)];
+    doc.blocks = vec![
+        h1a,
+        Block::new(BlockType::List),
+        h1b,
+        Block::new(BlockType::Figure),
+    ];
     let labels = Labels::compute(&doc);
     assert_eq!(labels.get(&doc.blocks[0].id), "1.");
     assert_eq!(labels.get(&doc.blocks[1].id), "（1）");
@@ -38,6 +46,20 @@ fn parses_scripts_and_greek() {
     assert!(math::to_typst(&node).contains('^'));
     let node = math::parse(r"\tau = RC");
     assert!(math::to_typst(&node).contains('τ'));
+}
+
+#[test]
+fn typst_spaces_do_not_break_lines() {
+    let node = math::parse(r"a\ b");
+    let typst = math::to_typst(&node);
+    assert!(typst.contains("thin"), "{typst}");
+    assert!(!typst.contains("\\ "), "{typst}");
+}
+
+#[test]
+fn typst_scripts_keep_simple_bases_unwrapped() {
+    let node = math::parse("x^{2}");
+    assert_eq!(math::to_typst(&node), "x^(2)");
 }
 
 #[test]

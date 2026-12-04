@@ -1,6 +1,5 @@
 pub mod math;
 
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +34,13 @@ pub struct Run {
     pub text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub math: String,
+    /// Raw `<m:oMath>` / `<m:oMathPara>` XML kept from an imported docx. It is
+    /// written back unchanged while `math` still matches `omml_tex`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub omml: String,
+    /// TeX text captured together with `omml`; used to detect edits.
+    #[serde(default, skip_serializing_if = "String::is_empty", rename = "ommlTex")]
+    pub omml_tex: String,
     #[serde(default, skip_serializing_if = "is_false")]
     pub bold: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -61,6 +67,7 @@ pub enum BlockType {
     Table,
     Equation,
     Pagebreak,
+    Blank,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -242,17 +249,26 @@ impl Doc {
             },
             blocks: vec![
                 Block {
-                    content: vec![Run { text: "目的".into(), ..Default::default() }],
+                    content: vec![Run {
+                        text: "目的".into(),
+                        ..Default::default()
+                    }],
                     ..Block::new(BlockType::H1)
                 },
                 Block::new(BlockType::P),
                 Block {
-                    content: vec![Run { text: "検討課題".into(), ..Default::default() }],
+                    content: vec![Run {
+                        text: "検討課題".into(),
+                        ..Default::default()
+                    }],
                     ..Block::new(BlockType::H1)
                 },
                 Block::new(BlockType::List),
                 Block {
-                    content: vec![Run { text: "参考文献".into(), ..Default::default() }],
+                    content: vec![Run {
+                        text: "参考文献".into(),
+                        ..Default::default()
+                    }],
                     ..Block::new(BlockType::H1)
                 },
                 Block::new(BlockType::P),

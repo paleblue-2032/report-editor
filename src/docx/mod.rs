@@ -2,13 +2,14 @@
 //! Word output keeps the exact same formatting as the original reports.
 
 pub mod import;
+pub mod omml;
 
 use std::io::Write;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use zip::write::SimpleFileOptions;
 
-use crate::model::{math, Block, BlockType, Doc, Labels, Run};
+use crate::model::{Block, BlockType, Doc, Labels, Run, math};
 
 const STYLES: &str = include_str!("../../assets/styles.xml");
 const HEADER: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk" xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" mc:Ignorable="w14 w15 wp14"><w:body>"#;
@@ -31,10 +32,19 @@ pub fn export(doc: &Doc) -> Result<Vec<u8>> {
             BlockType::List => body.push_str(&list_item(&labels.get(&block.id), &block.content)),
             BlockType::Bullet => body.push_str(&bullet(&block.content)),
             BlockType::Equation => {
-                let node = math::parse(&block.math_source());
+                let mut math_runs = block.content.iter().filter(|run| !run.math.is_empty());
+                let raw = match (math_runs.next(), math_runs.next()) {
+                    (Some(run), None) if !run.omml.is_empty() && run.math == run.omml_tex => {
+                        Some(run.omml.as_str())
+                    }
+                    _ => None,
+                };
+                let inner = match raw {
+                    Some(raw) => raw.to_string(),
+                    None => math::to_omml_para(&math::parse(&block.math_source())),
+                };
                 body.push_str(&format!(
-                    "<w:p><w:pPr><w:spacing w:beforeLines=\"50\" w:before=\"180\"/><w:ind w:leftChars=\"250\" w:left=\"600\"/></w:pPr>{}</w:p>",
-                    math::to_omml_para(&node)
+                    "<w:p><w:pPr><w:spacing w:beforeLines=\"50\" w:before=\"180\"/><w:ind w:leftChars=\"250\" w:left=\"600\"/></w:pPr>{inner}</w:p>"
                 ));
             }
             BlockType::Figure => {
@@ -59,9 +69,10 @@ pub fn export(doc: &Doc) -> Result<Vec<u8>> {
                 );
                 body.push_str(&table(block, &caption));
             }
-            BlockType::Pagebreak => {
-                body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
-            }
+            BlockType::Pagebreak => body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"),
+            BlockType::Blank => body.push_str(
+                "<w:p><w:pPr><w:spacing w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:p>",
+            ),
         }
     }
 
@@ -70,7 +81,8 @@ pub fn export(doc: &Doc) -> Result<Vec<u8>> {
     let mut buf = std::io::Cursor::new(Vec::new());
     {
         let mut zw = zip::ZipWriter::new(&mut buf);
-        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let opts =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         zw.start_file("[Content_Types].xml", opts)?;
         zw.write_all(content_types().as_bytes())?;
@@ -127,6 +139,9 @@ fn pick(explicit: &str, auto: &str) -> String {
 
 fn run_xml(run: &Run, bold: bool) -> String {
     if !run.math.is_empty() {
+        if !run.omml.is_empty() && run.math == run.omml_tex {
+            return run.omml.clone();
+        }
         let node = math::parse(&run.math);
         return math::to_omml(&node);
     }
@@ -210,9 +225,12 @@ fn heading(level: u8, label: &str, content: &[Run]) -> String {
 }
 
 fn paragraph(content: &[Run]) -> String {
-    let empty = content.iter().all(|r| r.text.trim().is_empty() && r.math.is_empty());
+    let empty = content
+        .iter()
+        .all(|r| r.text.trim().is_empty() && r.math.is_empty());
     if empty {
-        return r#"<w:p><w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr></w:p>"#.to_string();
+        return r#"<w:p><w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr></w:p>"#
+            .to_string();
     }
     format!(
         r#"<w:p><w:pPr><w:spacing w:line="276" w:lineRule="auto"/><w:ind w:firstLineChars="100" w:firstLine="240"/></w:pPr>{}</w:p>"#,
@@ -252,7 +270,11 @@ fn figure(
         }]));
     };
     let (w, h) = image_size(&data).ok_or_else(|| anyhow!("画像サイズを取得できません"))?;
-    let width_cm = if block.width_cm > 0.0 { block.width_cm } else { 15.0 };
+    let width_cm = if block.width_cm > 0.0 {
+        block.width_cm
+    } else {
+        15.0
+    };
     let cx = (width_cm * EMTU).round() as i64;
     let cy = (w as f64).max(1.0);
     let cy = (h as f64 / cy * cx as f64).round() as i64;
@@ -310,7 +332,9 @@ fn table(block: &Block, caption: &str) -> String {
             if header {
                 s.push_str(r#"<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>"#);
             }
-            s.push_str(r#"<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#);
+            s.push_str(
+                r#"<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+            );
             if let Some(cell) = row.get(ci) {
                 s.push_str(&runs_xml(cell, header));
             }
@@ -363,20 +387,58 @@ fn content_types() -> String {
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/>"#,
     );
     for (part, ct) in [
-        ("/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
-        ("/word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"),
-        ("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
-        ("/word/webSettings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml"),
-        ("/word/numbering.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"),
-        ("/word/fontTable.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"),
-        ("/word/footer1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"),
-        ("/word/footnotes.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"),
-        ("/word/endnotes.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"),
-        ("/word/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"),
-        ("/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml"),
-        ("/docProps/app.xml", "application/vnd.openxmlformats-officedocument.extended-properties+xml"),
+        (
+            "/word/document.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        ),
+        (
+            "/word/styles.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+        ),
+        (
+            "/word/settings.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+        ),
+        (
+            "/word/webSettings.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml",
+        ),
+        (
+            "/word/numbering.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+        ),
+        (
+            "/word/fontTable.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+        ),
+        (
+            "/word/footer1.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
+        ),
+        (
+            "/word/footnotes.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+        ),
+        (
+            "/word/endnotes.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+        ),
+        (
+            "/word/theme/theme1.xml",
+            "application/vnd.openxmlformats-officedocument.theme+xml",
+        ),
+        (
+            "/docProps/core.xml",
+            "application/vnd.openxmlformats-package.core-properties+xml",
+        ),
+        (
+            "/docProps/app.xml",
+            "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+        ),
     ] {
-        s.push_str(&format!(r#"<Override PartName="{part}" ContentType="{ct}"/>"#));
+        s.push_str(&format!(
+            r#"<Override PartName="{part}" ContentType="{ct}"/>"#
+        ));
     }
     s.push_str("</Types>");
     s

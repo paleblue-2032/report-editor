@@ -55,7 +55,11 @@ pub fn math_editor(app: &mut App, ctx: &egui::Context) {
         .resizable(true)
         .default_width(420.0)
         .show(ctx, |ui| {
-            ui.label(RichText::new("TeX 風に入力（\\frac{}{}, x^{2}, \\sqrt{} ...）").small().weak());
+            ui.label(
+                RichText::new("TeX 風に入力（\\frac{}{}, x^{2}, \\sqrt{} ...）")
+                    .small()
+                    .weak(),
+            );
             let resp = ui.add(
                 egui::TextEdit::multiline(&mut tex)
                     .desired_rows(3)
@@ -73,16 +77,19 @@ pub fn math_editor(app: &mut App, ctx: &egui::Context) {
 
             ui.add_space(6.0);
             ui.label(RichText::new("パレット").small().weak());
-            egui::Grid::new("palette").num_columns(8).spacing([4.0, 4.0]).show(ui, |ui| {
-                for (i, (src, label)) in PALETTE.iter().enumerate() {
-                    if ui.small_button(*label).clicked() {
-                        insert = Some(src);
+            egui::Grid::new("palette")
+                .num_columns(8)
+                .spacing([4.0, 4.0])
+                .show(ui, |ui| {
+                    for (i, (src, label)) in PALETTE.iter().enumerate() {
+                        if ui.small_button(*label).clicked() {
+                            insert = Some(src);
+                        }
+                        if (i + 1) % 8 == 0 {
+                            ui.end_row();
+                        }
                     }
-                    if (i + 1) % 8 == 0 {
-                        ui.end_row();
-                    }
-                }
-            });
+                });
 
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -116,7 +123,10 @@ fn frame_preview(ui: &mut egui::Ui, app: &App) {
         ui.set_min_height(56.0);
         ui.vertical_centered(|ui| {
             if let Some(tex) = &app.math_preview_tex {
-                ui.add(egui::Image::from_texture(egui::load::SizedTexture::from_handle(&tex)).max_size(egui::vec2(340.0, 64.0)));
+                ui.add(
+                    egui::Image::from_texture(egui::load::SizedTexture::from_handle(tex))
+                        .max_size(egui::vec2(340.0, 64.0)),
+                );
             } else {
                 ui.colored_label(Color32::GRAY, "プレビュー");
             }

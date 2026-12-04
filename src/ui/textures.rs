@@ -15,10 +15,10 @@ pub fn set_context(ctx: &egui::Context) {
 
 pub fn figure_texture(id: &str, data_url: &str) -> Option<egui::TextureHandle> {
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(map) = cache.lock() {
-        if let Some(tex) = map.get(id) {
-            return Some(tex.clone());
-        }
+    if let Ok(map) = cache.lock()
+        && let Some(tex) = map.get(id)
+    {
+        return Some(tex.clone());
     }
     let ctx = CTX.get()?;
     let bytes = crate::util::base64_decode(data_url.split(',').nth(1)?)?;

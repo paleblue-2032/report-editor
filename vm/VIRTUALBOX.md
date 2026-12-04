@@ -66,7 +66,38 @@ VBoxManage sharedfolder add win11 --name dist \
 ```
 
 Windows 側では `\\VBoxSvr\dist` または自動マウントされたドライブから
-`report-editor.exe` を実行する。
+`report-editor.exe` を実行する（Guest Additions が必要）。
+
+Guest Additions を入れていない場合は、ホストで簡易 HTTP サーバーを立てて渡す:
+
+```bash
+# ホスト側（dist/ を公開）
+python3 -m http.server 8765 --bind 0.0.0.0 --directory dist
+```
+
+```bat
+:: Windows 側（C:\ 直下は権限が無いのでユーザーフォルダに保存する）
+curl -o re.zip http://10.0.2.2:8765/report-editor-windows.zip
+tar xf re.zip
+report-editor.exe
+```
+
+## OpenGL 2.0 が必要
+
+このアプリは egui_glow を使うため OpenGL 2.0 以上が要る。VirtualBox の素の
+ディスプレイドライバ（Guest Additions なし）は OpenGL 1.1 しか出さず、起動すると
+`Error: OpenGL(PainterError("egui_glow requires opengl 2.0+. "))` で終了する。
+
+次のどちらかで動かせる:
+
+- Guest Additions を入れて 3D アクセラレーションを有効にする
+- Mesa のソフトウェア OpenGL（llvmpipe）を exe と同じフォルダに置く
+  （`opengl32.dll` と `libgallium_wgl.dll`。mesa-dist-win の release ビルド）
+
+```bat
+set GALLIUM_DRIVER=llvmpipe
+report-editor.exe
+```
 
 ## 確認
 

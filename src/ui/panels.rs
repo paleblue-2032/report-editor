@@ -32,7 +32,11 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                         } else {
                             "▣ ".to_string()
                         };
-                        let indent = if block.kind == BlockType::H2 { 12.0 } else { 0.0 };
+                        let indent = if block.kind == BlockType::H2 {
+                            12.0
+                        } else {
+                            0.0
+                        };
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
                             let resp = ui.add(
@@ -65,6 +69,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
             ("図", BlockType::Figure),
             ("表", BlockType::Table),
             ("改ページ", BlockType::Pagebreak),
+            ("空行", BlockType::Blank),
         ] {
             if ui.button(label).clicked() {
                 app.add_block(kind);
@@ -96,16 +101,19 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     ui.label(RichText::new("表紙").small().strong());
     ui.separator();
-    egui::Grid::new("meta").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
-        meta_row(ui, "実験日", &mut app.doc.meta.experiment_date);
-        ui.end_row();
-        meta_row(ui, "提出日", &mut app.doc.meta.submit_date);
-        ui.end_row();
-        meta_row(ui, "氏名", &mut app.doc.meta.name);
-        ui.end_row();
-        meta_row(ui, "学籍番号", &mut app.doc.meta.student_id);
-        ui.end_row();
-    });
+    egui::Grid::new("meta")
+        .num_columns(2)
+        .spacing([6.0, 4.0])
+        .show(ui, |ui| {
+            meta_row(ui, "実験日", &mut app.doc.meta.experiment_date);
+            ui.end_row();
+            meta_row(ui, "提出日", &mut app.doc.meta.submit_date);
+            ui.end_row();
+            meta_row(ui, "氏名", &mut app.doc.meta.name);
+            ui.end_row();
+            meta_row(ui, "学籍番号", &mut app.doc.meta.student_id);
+            ui.end_row();
+        });
 }
 
 fn meta_row(ui: &mut egui::Ui, label: &str, value: &mut String) {
@@ -135,7 +143,10 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
         let aspect = size.y / size.x;
         let width = available.min(size.x);
         let height = width * aspect;
-        ui.add(egui::Image::from_texture(egui::load::SizedTexture::from_handle(&page)).fit_to_exact_size(Vec2::new(width, height)));
+        ui.add(
+            egui::Image::from_texture(egui::load::SizedTexture::from_handle(&page))
+                .fit_to_exact_size(Vec2::new(width, height)),
+        );
     });
 
     ui.horizontal(|ui| {

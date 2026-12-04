@@ -20,94 +20,109 @@ pub fn block_list(app: &mut App, ui: &mut egui::Ui) {
     let mut pending = Pending::default();
     let selected = app.selected.clone();
 
-    egui::ScrollArea::vertical().id_salt("blocks").show(ui, |ui| {
-        for (idx, block) in app.doc.blocks.iter_mut().enumerate() {
-            let id = block.id.clone();
-            let is_selected = selected.as_deref() == Some(id.as_str());
-            let mut frame = egui::Frame::new()
-                .inner_margin(10.0)
-                .corner_radius(8.0)
-                .fill(ui.visuals().extreme_bg_color);
-            if is_selected {
-                frame = frame.stroke(egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
-            }
-            let response = frame.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let kind = match block.kind {
-                        BlockType::H1 => "章",
-                        BlockType::H2 => "小章",
-                        BlockType::P => "本文",
-                        BlockType::List => "番号付き",
-                        BlockType::Bullet => "箇条書き",
-                        BlockType::Figure => "図",
-                        BlockType::Table => "表",
-                        BlockType::Equation => "数式",
-                        BlockType::Pagebreak => "改ページ",
-                    };
-                    ui.label(RichText::new(kind).small().color(Color32::GRAY));
-                    let label = labels.get(&block.id);
-                    if !label.is_empty() {
-                        ui.label(RichText::new(label).small().color(ui.visuals().hyperlink_color));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕").clicked() {
-                            delete = Some(idx);
+    egui::ScrollArea::vertical()
+        .id_salt("blocks")
+        .show(ui, |ui| {
+            for (idx, block) in app.doc.blocks.iter_mut().enumerate() {
+                let id = block.id.clone();
+                let is_selected = selected.as_deref() == Some(id.as_str());
+                let mut frame = egui::Frame::new()
+                    .inner_margin(10.0)
+                    .corner_radius(8.0)
+                    .fill(ui.visuals().extreme_bg_color);
+                if is_selected {
+                    frame =
+                        frame.stroke(egui::Stroke::new(2.0_f32, ui.visuals().selection.bg_fill));
+                }
+                let response = frame.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let kind = match block.kind {
+                            BlockType::H1 => "章",
+                            BlockType::H2 => "小章",
+                            BlockType::P => "本文",
+                            BlockType::List => "番号付き",
+                            BlockType::Bullet => "箇条書き",
+                            BlockType::Figure => "図",
+                            BlockType::Table => "表",
+                            BlockType::Equation => "数式",
+                            BlockType::Pagebreak => "改ページ",
+                            BlockType::Blank => "空行",
+                        };
+                        ui.label(RichText::new(kind).small().color(Color32::GRAY));
+                        let label = labels.get(&block.id);
+                        if !label.is_empty() {
+                            ui.label(
+                                RichText::new(label)
+                                    .small()
+                                    .color(ui.visuals().hyperlink_color),
+                            );
                         }
-                        if ui.small_button("↓").clicked() {
-                            move_down = Some(idx);
-                        }
-                        if ui.small_button("↑").clicked() {
-                            move_up = Some(idx);
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("✕").clicked() {
+                                delete = Some(idx);
+                            }
+                            if ui.small_button("↓").clicked() {
+                                move_down = Some(idx);
+                            }
+                            if ui.small_button("↑").clicked() {
+                                move_up = Some(idx);
+                            }
+                        });
                     });
+
+                    match block.kind {
+                        BlockType::H1 | BlockType::H2 => {
+                            let size = if block.kind == BlockType::H2 {
+                                15.0
+                            } else {
+                                19.0
+                            };
+                            let mut text = block.plain();
+                            let changed = ui
+                                .add(
+                                    egui::TextEdit::multiline(&mut text)
+                                        .desired_rows(1)
+                                        .font(egui::FontId::proportional(size))
+                                        .hint_text("見出し"),
+                                )
+                                .changed();
+                            if changed {
+                                block.content = crate::app::runs_from_plain(&text);
+                            }
+                        }
+                        BlockType::P | BlockType::List | BlockType::Bullet => {
+                            // Inline editing only needs the block; app mutations are
+                            // queued and applied after the loop.
+                            rich_editor(ui, block, &mut pending, idx);
+                        }
+                        BlockType::Equation => {
+                            equation_editor(ui, block, &mut pending);
+                        }
+                        BlockType::Figure => {
+                            figure_editor(ui, idx, block, &mut pending);
+                        }
+                        BlockType::Table => {
+                            table_editor(ui, idx, block, &mut pending);
+                        }
+                        BlockType::Pagebreak => {
+                            ui.label(RichText::new("―― 改ページ ――").weak());
+                        }
+                        BlockType::Blank => {
+                            ui.label(RichText::new("―― 空行 ――").weak());
+                        }
+                    }
                 });
 
-                match block.kind {
-                    BlockType::H1 | BlockType::H2 => {
-                        let size = if block.kind == BlockType::H2 { 15.0 } else { 19.0 };
-                        let mut text = block.plain();
-                        let changed = ui
-                            .add(
-                                egui::TextEdit::multiline(&mut text)
-                                    .desired_rows(1)
-                                    .font(egui::FontId::proportional(size))
-                                    .hint_text("見出し"),
-                            )
-                            .changed();
-                        if changed {
-                            block.content = crate::app::runs_from_plain(&text);
-                        }
-                    }
-                    BlockType::P | BlockType::List | BlockType::Bullet => {
-                        // Inline editing only needs the block; app mutations are
-                        // queued and applied after the loop.
-                        rich_editor(ui, block, &mut pending, idx);
-                    }
-                    BlockType::Equation => {
-                        equation_editor(ui, block, &mut pending);
-                    }
-                    BlockType::Figure => {
-                        figure_editor(ui, idx, block, &mut pending);
-                    }
-                    BlockType::Table => {
-                        table_editor(ui, idx, block, &mut pending);
-                    }
-                    BlockType::Pagebreak => {
-                        ui.label(RichText::new("―― 改ページ ――").weak());
-                    }
+                if response.response.interact(egui::Sense::click()).clicked() {
+                    app.selected = Some(id.clone());
                 }
-            });
-
-            if response.response.interact(egui::Sense::click()).clicked() {
-                app.selected = Some(id.clone());
+                if app.scroll_to_selected && is_selected {
+                    response.response.scroll_to_me(Some(egui::Align::Center));
+                    app.scroll_to_selected = false;
+                }
+                ui.add_space(6.0);
             }
-            if app.scroll_to_selected && is_selected {
-                response.response.scroll_to_me(Some(egui::Align::Center));
-                app.scroll_to_selected = false;
-            }
-            ui.add_space(6.0);
-        }
-    });
+        });
 
     if let Some(idx) = move_up {
         app.move_block(idx, -1);
@@ -135,7 +150,12 @@ pub fn block_list(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn rich_editor(ui: &mut egui::Ui, block: &mut crate::model::Block, pending: &mut Pending, idx: usize) {
+fn rich_editor(
+    ui: &mut egui::Ui,
+    block: &mut crate::model::Block,
+    pending: &mut Pending,
+    idx: usize,
+) {
     // Inline math runs get their own row of chips so they can be reopened.
     let math_runs: Vec<(usize, String)> = block
         .content
@@ -215,7 +235,10 @@ fn figure_editor(
     let thumb = crate::ui::textures::figure_texture(&block.id, &block.image);
     ui.horizontal(|ui| {
         if let Some(tex) = thumb {
-            ui.add(egui::Image::from_texture(egui::load::SizedTexture::from_handle(&tex)).max_size(egui::vec2(120.0, 90.0)));
+            ui.add(
+                egui::Image::from_texture(egui::load::SizedTexture::from_handle(&tex))
+                    .max_size(egui::vec2(120.0, 90.0)),
+            );
         }
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
@@ -226,7 +249,11 @@ fn figure_editor(
             });
             let mut width = block.width_cm;
             if ui
-                .add(egui::Slider::new(&mut width, 2.0..=17.0).suffix(" cm").text("幅"))
+                .add(
+                    egui::Slider::new(&mut width, 2.0..=17.0)
+                        .suffix(" cm")
+                        .text("幅"),
+                )
                 .changed()
             {
                 block.width_cm = width;
@@ -256,7 +283,12 @@ fn figure_editor(
     });
 }
 
-fn table_editor(ui: &mut egui::Ui, idx: usize, block: &mut crate::model::Block, pending: &mut Pending) {
+fn table_editor(
+    ui: &mut egui::Ui,
+    idx: usize,
+    block: &mut crate::model::Block,
+    pending: &mut Pending,
+) {
     let mut rows = block.rows.len();
     let mut cols = block.rows.iter().map(|r| r.len()).max().unwrap_or(0);
     ui.horizontal(|ui| {
@@ -278,25 +310,31 @@ fn table_editor(ui: &mut egui::Ui, idx: usize, block: &mut crate::model::Block, 
         ui.checkbox(&mut block.has_header, "1行目ヘッダー");
     });
     let mut changed = false;
-    egui::Grid::new(format!("tbl{idx}")).striped(true).show(ui, |ui| {
-        let row_count = block.rows.len();
-        for r in 0..row_count {
-            let col_count = block.rows[r].len();
-            for c in 0..col_count {
-                let mut text = crate::model::plain(&block.rows[r][c]);
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut text)
-                        .desired_width(90.0)
-                        .hint_text(if block.has_header && r == 0 { "ヘッダー" } else { "" }),
-                );
-                if resp.changed() {
-                    block.rows[r][c] = crate::app::runs_from_plain(&text);
-                    changed = true;
+    egui::Grid::new(format!("tbl{idx}"))
+        .striped(true)
+        .show(ui, |ui| {
+            let row_count = block.rows.len();
+            for r in 0..row_count {
+                let col_count = block.rows[r].len();
+                for c in 0..col_count {
+                    let mut text = crate::model::plain(&block.rows[r][c]);
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .desired_width(90.0)
+                            .hint_text(if block.has_header && r == 0 {
+                                "ヘッダー"
+                            } else {
+                                ""
+                            }),
+                    );
+                    if resp.changed() {
+                        block.rows[r][c] = crate::app::runs_from_plain(&text);
+                        changed = true;
+                    }
                 }
+                ui.end_row();
             }
-            ui.end_row();
-        }
-    });
+        });
     if changed {
         pending.preview = true;
     }

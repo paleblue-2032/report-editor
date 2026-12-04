@@ -2,11 +2,19 @@ use report_editor::docx;
 use report_editor::model::BlockType;
 
 fn sample(name: &str) -> Option<std::path::PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    let path = std::path::PathBuf::from(home)
-        .join("Documents")
-        .join(format!("LTspiceを用いた電気・電子回路のシミュレーション_{name}.docx"));
-    path.exists().then_some(path)
+    let file = format!("LTspiceを用いた電気・電子回路のシミュレーション_{name}.docx");
+    let mut roots = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        roots.push(std::path::PathBuf::from(home).join("Documents"));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        roots.push(std::path::PathBuf::from(home).join("Documents"));
+    }
+    roots.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../reference"));
+    roots
+        .into_iter()
+        .map(|root| root.join(&file))
+        .find(|path| path.exists())
 }
 
 #[test]
@@ -23,6 +31,14 @@ fn imports_figures_equations_and_headings() {
     assert_eq!(count(BlockType::H1), 3, "headings");
     assert!(!doc.title.is_empty());
     assert!(!doc.meta.name.is_empty());
+    let inline = doc
+        .blocks
+        .iter()
+        .filter(|block| block.kind == BlockType::P)
+        .flat_map(|block| block.content.iter())
+        .filter(|run| !run.math.is_empty())
+        .count();
+    assert!(inline >= 2, "inline math runs");
 }
 
 #[test]

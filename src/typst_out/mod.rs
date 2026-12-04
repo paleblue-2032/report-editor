@@ -4,7 +4,7 @@
 pub mod compile;
 
 use crate::model::math;
-use crate::model::{caption_text, Block, BlockType, Doc, Labels, Run};
+use crate::model::{Block, BlockType, Doc, Labels, Run, caption_text};
 
 pub struct Typed {
     pub source: String,
@@ -35,13 +35,15 @@ pub fn build(doc: &Doc) -> Typed {
             BlockType::P => {
                 let text = inline(block);
                 if !text.trim().is_empty() {
-                    src.push_str(&format!("#par(first-line-indent: 1em)[{text}]\n"));
+                    src.push_str(&format!("{text}\n\n"));
                 }
             }
             BlockType::List => {
                 let label = labels.get(&block.id);
                 let text = inline(block);
-                src.push_str(&format!("#block(inset: (left: 3.2mm))[#h(0pt){label} {text}]\n"));
+                src.push_str(&format!(
+                    "#block(inset: (left: 3.2mm))[#h(0pt){label} {text}]\n"
+                ));
             }
             BlockType::Bullet => {
                 let text = inline(block);
@@ -52,17 +54,21 @@ pub fn build(doc: &Doc) -> Typed {
                 let tex = block.math_source();
                 let node = math::parse(&tex);
                 let typst = math::to_typst(&node);
-                src.push_str(&format!("#block(inset: (left: 3.2mm), above: 3pt, below: 3pt)[${typst}$]\n"));
+                src.push_str(&format!("$ {typst} $\n\n"));
             }
             BlockType::Figure => {
                 let label = labels.get(&block.id);
                 let caption = caption_text(&label, &block.caption);
-                let width = if block.width_cm > 0.0 { block.width_cm } else { 15.0 };
+                let width = if block.width_cm > 0.0 {
+                    block.width_cm
+                } else {
+                    15.0
+                };
                 if let Some(data) = decode_data_url(&block.image) {
                     images.push(data);
                     let idx = images.len() - 1;
                     src.push_str(&format!(
-                        "#figure(image(\"img{idx}.png\", width: {width:.2}cm), caption: [{}], kind: image, supplement: none, placement: top)\n",
+                        "#figure(image(\"img{idx}.png\", width: {width:.2}cm), caption: [{}], kind: image, supplement: none)\n",
                         typst_escape(&caption)
                     ));
                 } else if !caption.is_empty() {
@@ -96,15 +102,19 @@ pub fn build(doc: &Doc) -> Typed {
                     }
                 }
                 src.push_str(&format!(
-                    "), caption: [{}], kind: table, supplement: none, placement: top)\n",
+                    "), caption: [{}], kind: table, supplement: none)\n",
                     typst_escape(&caption)
                 ));
             }
             BlockType::Pagebreak => src.push_str("#pagebreak()\n"),
+            BlockType::Blank => src.push_str("#v(18pt)\n"),
         }
     }
     let _ = eq_count;
-    Typed { source: src, images }
+    Typed {
+        source: src,
+        images,
+    }
 }
 
 fn preamble() -> String {
@@ -114,32 +124,34 @@ fn preamble() -> String {
   margin: (top: 35mm, bottom: 30mm, x: 30mm),
 )
 #set text(
-  font: ("New Computer Modern Math", "BIZ UDGothic", "Noto Serif CJK JP", "MS Mincho"),
+  font: ("Times New Roman", "Libertinus Serif", "MS Mincho", "ＭＳ 明朝", "BIZ UDMincho", "Noto Serif CJK JP"),
   size: 12pt,
   lang: "ja",
   fallback: true,
 )
-#set par(justify: true, leading: 6.4pt, spacing: 12pt)
+#set par(justify: true, leading: 9.84pt, spacing: 12pt, first-line-indent: (amount: 1em, all: true))
 #set heading(numbering: "1.1")
 #show heading.where(level: 1): set heading(numbering: "1.")
 #show heading.where(level: 2): set heading(numbering: none)
 #show heading.where(level: 1): it => block(above: 16pt, below: 6pt)[
-  #set text(font: ("BIZ UDGothic", "Noto Sans CJK JP", "Yu Gothic"), weight: "bold", size: 16pt)
+  #set text(font: ("Times New Roman", "Libertinus Serif", "MS Mincho", "ＭＳ 明朝", "BIZ UDMincho", "Noto Serif CJK JP"), weight: "bold", size: 14pt)
+  #set par(first-line-indent: 0pt)
   #it
 ]
 #show heading.where(level: 2): it => block(above: 10pt, below: 3pt)[
-  #set text(font: ("BIZ UDGothic", "Noto Serif CJK JP", "MS Mincho"), weight: "regular", size: 12pt)
+  #set text(font: ("Times New Roman", "Libertinus Serif", "MS Mincho", "ＭＳ 明朝", "BIZ UDMincho", "Noto Serif CJK JP"), weight: "regular", size: 14pt)
+  #set par(first-line-indent: 0pt)
   #it
 ]
 #set math.equation(numbering: none, supplement: none)
 #show math.equation: set text(
   font: ("New Computer Modern Math", "Noto Sans Math", "DejaVu Math TeX Gyre"),
 )
+#show math.equation.where(block: true): set block(above: 18pt, below: 15pt)
 #show figure.caption: it => block(above: 2pt)[
   #set text(size: 12pt)
   #it
 ]
-#show figure.where(kind: table): set figure(placement: top)
 #show table.cell.where(y: 0): set text(weight: "regular")
 #show figure: set block(breakable: false)
 "#
@@ -148,32 +160,40 @@ fn preamble() -> String {
 
 fn cover(doc: &Doc) -> String {
     let mut s = String::new();
-    s.push_str("#block(height: 55mm)\n");
+    s.push_str("#block(height: 39mm)\n");
     s.push_str("#align(center)[\n");
     s.push_str(&format!(
-        "  #set text(font: (\"BIZ UDGothic\", \"Noto Sans CJK JP\", \"Yu Gothic\"), size: 28pt, weight: \"bold\")\n  {}\n",
+        "  #set text(font: (\"Times New Roman\", \"Libertinus Serif\", \"MS Mincho\", \"ＭＳ 明朝\", \"BIZ UDMincho\", \"Noto Serif CJK JP\"), size: 28pt, tracking: -0.5pt)\n  #set par(leading: 12.1mm, justify: false, first-line-indent: 0pt)\n  {}\n",
         typst_escape(&doc.title)
     ));
     if !doc.subtitle.is_empty() {
-        s.push_str(&format!("  #linebreak()\n  {}\n", typst_escape(&doc.subtitle)));
+        s.push_str(&format!(
+            "  #linebreak()\n  {}\n",
+            typst_escape(&doc.subtitle)
+        ));
     }
     s.push_str("]\n");
-    s.push_str("#block(height: 60mm)\n");
+    s.push_str("#block(height: 90mm)\n");
     s.push_str("#align(right + top)[\n");
     s.push_str("  #set text(size: 12pt)\n");
-    s.push_str("  #set par(justify: false, leading: 10pt, spacing: 12pt)\n");
+    s.push_str(
+        "  #set par(justify: false, leading: 10pt, spacing: 12pt, first-line-indent: 0pt)\n",
+    );
     let rows = [
         ("実験日", &doc.meta.experiment_date),
         ("提出日", &doc.meta.submit_date),
         ("氏名", &doc.meta.name),
         ("学籍番号", &doc.meta.student_id),
     ];
+    let mut first_row = true;
     for (label, value) in rows {
         if value.is_empty() {
             continue;
         }
+        let above = if first_row { 6 } else { 11 };
+        first_row = false;
         s.push_str(&format!(
-            "  #block(above: 6pt, below: 0pt)[#box(width: 24mm, align(right)[{}])：{}]\n",
+            "  #block(above: {above}pt, below: 0pt)[#box(width: 24mm, align(right)[{}])：{}]\n",
             spaced(label),
             typst_escape(value)
         ));

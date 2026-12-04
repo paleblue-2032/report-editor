@@ -4,7 +4,7 @@ use eframe::egui;
 use egui::{Color32, RichText};
 
 use crate::docx;
-use crate::model::{self, math, Block, BlockType, Doc, Run};
+use crate::model::{Block, BlockType, Doc, Run, math};
 use crate::typst_out::{self, Typed};
 use crate::ui::dialogs::DialogState;
 
@@ -47,7 +47,6 @@ pub struct App {
     pub preview_dirty: bool,
     pub preview_scale: f32,
 
-
     pub math_editor: Option<MathEditor>,
     pub math_tex: String,
     pub math_preview_tex: Option<egui::TextureHandle>,
@@ -62,32 +61,42 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut fonts = egui::FontDefinitions::default();
-        // Japanese text needs a CJK font; fall back to system fonts when present.
-        for path in [
-            "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
-            "/nix/store/x64izksg1yps3q500dgqd0n7k5djryib-noto-fonts-cjk-serif-2.003/share/fonts/opentype/noto-cjk/NotoSerifCJK-VF.otf.ttc",
-        ] {
-            if let Ok(data) = std::fs::read(path) {
-                fonts.font_data.insert(
-                    "cjk".into(),
-                    std::sync::Arc::new(egui::FontData::from_owned(data)),
-                );
-                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                    fonts.families.entry(family).or_default().push("cjk".into());
+        // Japanese text needs a CJK font. Prefer the bundled BIZ UD Gothic so
+        // the UI looks the same on every platform, then fall back to system
+        // fonts when present.
+        let mut cjk = None;
+        'bundled: for dir in crate::util::font_dirs() {
+            for name in ["BIZUDGothic-Regular.ttf", "BIZUDPGothic-Regular.ttf"] {
+                if let Ok(data) = std::fs::read(dir.join(name)) {
+                    cjk = Some(data);
+                    break 'bundled;
                 }
-                break;
             }
         }
-        if let Some(font) = std::env::var_os("REPORT_EDITOR_CJK_FONT") {
-            if let Ok(data) = std::fs::read(&font) {
-                fonts.font_data.insert(
-                    "cjk".into(),
-                    std::sync::Arc::new(egui::FontData::from_owned(data)),
-                );
-                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                    fonts.families.entry(family).or_insert_with(Vec::new).push("cjk".into());
+        if cjk.is_none() {
+            for path in [
+                "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+                "/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
+                "/nix/store/x64izksg1yps3q500dgqd0n7k5djryib-noto-fonts-cjk-serif-2.003/share/fonts/opentype/noto-cjk/NotoSerifCJK-VF.otf.ttc",
+            ] {
+                if let Ok(data) = std::fs::read(path) {
+                    cjk = Some(data);
+                    break;
                 }
+            }
+        }
+        if cjk.is_none()
+            && let Some(font) = std::env::var_os("REPORT_EDITOR_CJK_FONT")
+        {
+            cjk = std::fs::read(font).ok();
+        }
+        if let Some(data) = cjk {
+            fonts.font_data.insert(
+                "cjk".into(),
+                std::sync::Arc::new(egui::FontData::from_owned(data)),
+            );
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                fonts.families.entry(family).or_default().push("cjk".into());
             }
         }
         cc.egui_ctx.set_fonts(fonts);
@@ -135,11 +144,8 @@ impl App {
                 self.preview_error = None;
                 self.page_textures.clear();
                 for (i, image) in pages.into_iter().enumerate() {
-                    let handle = ctx.load_texture(
-                        format!("page{i}"),
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    );
+                    let handle =
+                        ctx.load_texture(format!("page{i}"), image, egui::TextureOptions::LINEAR);
                     self.page_textures.push(handle);
                 }
                 if self.preview_page >= self.page_textures.len() {
@@ -264,10 +270,17 @@ impl App {
             .doc
             .blocks
             .get(block_index)
-            .and_then(|b| run_index.and_then(|r| b.content.get(r)).map(|run| run.math.clone()))
+            .and_then(|b| {
+                run_index
+                    .and_then(|r| b.content.get(r))
+                    .map(|run| run.math.clone())
+            })
             .unwrap_or_default();
         self.math_tex = tex;
-        self.math_editor = Some(MathEditor { block_index, run_index });
+        self.math_editor = Some(MathEditor {
+            block_index,
+            run_index,
+        });
         self.rebuild_math_preview();
     }
 
@@ -277,7 +290,10 @@ impl App {
         let src = format!(
             "#set page(width: auto, height: auto, margin: 4pt)\n#set text(size: 16pt, font: (\"MS Mincho\", \"Noto Serif CJK JP\"))\n$ {typst} $\n"
         );
-        let typed = Typed { source: src, images: Vec::new() };
+        let typed = Typed {
+            source: src,
+            images: Vec::new(),
+        };
         match crate::typst_out::compile::pages_png(&typed, 1.0) {
             Ok(mut pages) => {
                 self.math_error = None;
@@ -285,10 +301,8 @@ impl App {
                     self.math_preview_tex = None;
                 } else {
                     let image = pages.remove(0);
-                    self.math_preview_tex = Some(crate::ui::textures::load_texture(
-                        "mathpreview",
-                        image,
-                    ));
+                    self.math_preview_tex =
+                        Some(crate::ui::textures::load_texture("mathpreview", image));
                 }
             }
             Err(err) => {
@@ -383,7 +397,11 @@ impl App {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
-            block.width_cm = if block.width_cm > 0.0 { block.width_cm } else { 15.0 };
+            block.width_cm = if block.width_cm > 0.0 {
+                block.width_cm
+            } else {
+                15.0
+            };
             crate::ui::textures::invalidate(&block.id);
         }
         self.request_preview();
@@ -409,7 +427,9 @@ impl App {
             crate::ui::dialogs::DialogKind::ExportDocx => {
                 format!("{}.docx", sanitize(&self.doc.title))
             }
-            crate::ui::dialogs::DialogKind::ExportPdf => format!("{}.pdf", sanitize(&self.doc.title)),
+            crate::ui::dialogs::DialogKind::ExportPdf => {
+                format!("{}.pdf", sanitize(&self.doc.title))
+            }
             crate::ui::dialogs::DialogKind::OpenDoc => String::new(),
         };
     }
@@ -561,23 +581,22 @@ impl eframe::App for App {
                 if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif") {
                     self.add_figure_from_path(&path);
                 } else if ext == "docx" {
-                    if let Ok(bytes) = std::fs::read(&path) {
-                        if let Ok(doc) = crate::docx::import::import(&bytes) {
-                            self.doc = doc;
-                            self.selected = None;
-                            self.request_preview();
-                            self.toast("docx を取り込みました");
-                        }
+                    if let Ok(bytes) = std::fs::read(&path)
+                        && let Ok(doc) = crate::docx::import::import(&bytes)
+                    {
+                        self.doc = doc;
+                        self.selected = None;
+                        self.request_preview();
+                        self.toast("docx を取り込みました");
                     }
-                } else if ext == "json" {
-                    if let Ok(bytes) = std::fs::read(&path) {
-                        if let Ok(doc) = serde_json::from_slice::<Doc>(&bytes) {
-                            self.doc = doc;
-                            self.path = Some(path.clone());
-                            self.selected = None;
-                            self.request_preview();
-                        }
-                    }
+                } else if ext == "json"
+                    && let Ok(bytes) = std::fs::read(&path)
+                    && let Ok(doc) = serde_json::from_slice::<Doc>(&bytes)
+                {
+                    self.doc = doc;
+                    self.path = Some(path.clone());
+                    self.selected = None;
+                    self.request_preview();
                 }
             }
         }
@@ -591,11 +610,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Report Editor").strong());
                 ui.separator();
-                ui.label(
-                    RichText::new(&self.doc.title)
-                        .small()
-                        .color(Color32::GRAY),
-                );
+                ui.label(RichText::new(&self.doc.title).small().color(Color32::GRAY));
                 if self.dirty {
                     ui.label(RichText::new("•").color(Color32::from_rgb(220, 130, 60)));
                 }
@@ -616,7 +631,7 @@ impl eframe::App for App {
                         self.doc = Doc::new_report();
                         self.path = None;
                         self.selected = None;
-                                        self.request_preview();
+                        self.request_preview();
                     }
                 });
             });
@@ -688,23 +703,22 @@ impl eframe::App for App {
                 if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif") {
                     self.add_figure_from_path(&path);
                 } else if ext == "docx" {
-                    if let Ok(bytes) = std::fs::read(&path) {
-                        if let Ok(doc) = crate::docx::import::import(&bytes) {
-                            self.doc = doc;
-                            self.selected = None;
-                            self.request_preview();
-                            self.toast("docx を取り込みました");
-                        }
+                    if let Ok(bytes) = std::fs::read(&path)
+                        && let Ok(doc) = crate::docx::import::import(&bytes)
+                    {
+                        self.doc = doc;
+                        self.selected = None;
+                        self.request_preview();
+                        self.toast("docx を取り込みました");
                     }
-                } else if ext == "json" {
-                    if let Ok(bytes) = std::fs::read(&path) {
-                        if let Ok(doc) = serde_json::from_slice::<Doc>(&bytes) {
-                            self.doc = doc;
-                            self.path = Some(path.clone());
-                            self.selected = None;
-                            self.request_preview();
-                        }
-                    }
+                } else if ext == "json"
+                    && let Ok(bytes) = std::fs::read(&path)
+                    && let Ok(doc) = serde_json::from_slice::<Doc>(&bytes)
+                {
+                    self.doc = doc;
+                    self.path = Some(path.clone());
+                    self.selected = None;
+                    self.request_preview();
                 }
             }
         }

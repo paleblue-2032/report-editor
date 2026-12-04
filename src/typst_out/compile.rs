@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime};
-use typst::utils::LazyHash;
 use typst::layout::{Abs, Page, PagedDocument};
 use typst::syntax::{FileId, Source, VirtualPath};
 use typst::text::{Font, FontBook};
+use typst::utils::LazyHash;
 use typst::{Library, World};
 use typst_kit::fonts::{FontSearcher, Fonts};
 
@@ -21,7 +21,6 @@ struct ReportWorld {
     book: LazyHash<FontBook>,
     library: LazyHash<Library>,
     main: Source,
-    root: PathBuf,
     files: Vec<(String, Bytes)>,
     now: Option<Datetime>,
 }
@@ -32,34 +31,10 @@ fn fonts() -> &'static Fonts {
     FONTS.get_or_init(|| {
         // Bundle BIZ UD Gothic so PDF output always has Japanese glyphs, and
         // still search system fonts for Mincho-style serif faces.
-        let mut dirs: Vec<String> = Vec::new();
-        // Bundled fonts sit next to the executable in release builds and in
-        // `assets/fonts` during development.
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for candidate in [dir.join("fonts"), dir.join("assets/fonts")] {
-                    if candidate.is_dir() {
-                        dirs.push(candidate.to_string_lossy().to_string());
-                    }
-                }
-                // target/release -> project root/assets/fonts
-                if let Some(root) = dir.parent().and_then(|p| p.parent()) {
-                    let assets = root.join("assets/fonts");
-                    if assets.is_dir() {
-                        dirs.push(assets.to_string_lossy().to_string());
-                    }
-                }
-            }
-        }
-        if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
-            let assets = std::path::Path::new(&manifest).join("assets/fonts");
-            if assets.is_dir() {
-                dirs.push(assets.to_string_lossy().to_string());
-            }
-        }
-        if let Ok(dir) = std::env::var("REPORT_EDITOR_FONT_DIR") {
-            dirs.push(dir);
-        }
+        let dirs: Vec<String> = crate::util::font_dirs()
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
         let mut searcher = FontSearcher::new();
         searcher.include_system_fonts(true);
         searcher.search_with::<_, &str>(dirs.iter().map(|s| s.as_str()))
@@ -107,8 +82,6 @@ impl World for ReportWorld {
 }
 
 fn compile(typed: &Typed) -> Result<PagedDocument> {
-    let dir = std::env::temp_dir().join("report-editor-typst");
-    std::fs::create_dir_all(&dir)?;
     let files: Vec<(String, Bytes)> = typed
         .images
         .iter()
@@ -124,7 +97,6 @@ fn compile(typed: &Typed) -> Result<PagedDocument> {
         book: LazyHash::new(fonts().book.clone()),
         library: LazyHash::new(Library::default()),
         main,
-        root: dir,
         files,
         now: Datetime::from_ymd(2026, 1, 1),
     };
@@ -201,5 +173,9 @@ fn _abs(v: f64) -> Abs {
 }
 
 pub fn debug_fonts() -> Vec<String> {
-    fonts().book.families().map(|(n, _)| n.to_string()).collect()
+    fonts()
+        .book
+        .families()
+        .map(|(n, _)| n.to_string())
+        .collect()
 }

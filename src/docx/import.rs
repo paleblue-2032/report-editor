@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 
-use anyhow::{anyhow, Result};
-use quick_xml::events::Event;
+use anyhow::{Result, anyhow};
 use quick_xml::Reader;
+use quick_xml::events::Event;
 
 use crate::model::{Block, BlockType, Doc, Meta};
 
@@ -66,14 +66,20 @@ fn parse_rels(xml: &str) -> HashMap<String, String> {
     map
 }
 
+#[derive(Debug)]
+enum Segment {
+    Text(String),
+    Math { tex: String, omml: String },
+}
+
 #[derive(Default, Debug)]
 struct RawPara {
     style: String,
     text: String,
+    segments: Vec<Segment>,
     image_rel: Option<String>,
     image_width_emu: i64,
     has_drawing: bool,
-    math_tex: Vec<String>,
 }
 
 fn parse_document(
@@ -86,14 +92,8 @@ fn parse_document(
         ..Default::default()
     };
     // Only the body is relevant.
-    let body = xml
-        .find("<w:body>")
-        .map(|i| &xml[i + 8..])
-        .unwrap_or(xml);
-    let body = body
-        .rfind("</w:body>")
-        .map(|i| &body[..i])
-        .unwrap_or(body);
+    let body = xml.find("<w:body>").map(|i| &xml[i + 8..]).unwrap_or(xml);
+    let body = body.rfind("</w:body>").map(|i| &body[..i]).unwrap_or(body);
 
     let paragraphs = split_paragraphs(body);
     let mut title_lines: Vec<String> = Vec::new();
@@ -115,15 +115,15 @@ fn parse_document(
 
         if para.has_drawing {
             let mut block = Block::new(BlockType::Figure);
-            if let Some(rel) = &para.image_rel {
-                if let Some(target) = rels.get(rel) {
-                    let name = target.trim_start_matches('/').trim_start_matches("media/");
-                    if let Some(bytes) = media.get(name) {
-                        block.image = format!(
-                            "data:image/png;base64,{}",
-                            crate::util::base64_encode(bytes)
-                        );
-                    }
+            if let Some(rel) = &para.image_rel
+                && let Some(target) = rels.get(rel)
+            {
+                let name = target.trim_start_matches('/').trim_start_matches("media/");
+                if let Some(bytes) = media.get(name) {
+                    block.image = format!(
+                        "data:image/png;base64,{}",
+                        crate::util::base64_encode(bytes)
+                    );
                 }
             }
             block.width_cm = para.image_width_emu as f64 / 360000.0;
@@ -176,42 +176,75 @@ fn parse_document(
         }
 
         if text.is_empty() {
-            if !para.math_tex.is_empty() {
+            let math: Vec<&Segment> = para
+                .segments
+                .iter()
+                .filter(|segment| matches!(segment, Segment::Math { .. }))
+                .collect();
+            if !math.is_empty() {
                 let mut block = Block::new(BlockType::Equation);
-                block.content = vec![crate::model::Run {
-                    math: para.math_tex.join(" "),
-                    ..Default::default()
-                }];
+                let single = if math.len() == 1 {
+                    match math[0] {
+                        Segment::Math { tex, omml } => Some((tex.to_string(), omml.to_string())),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if let Some((tex, omml)) = single {
+                    block.content = vec![crate::model::Run {
+                        math: tex.clone(),
+                        omml,
+                        omml_tex: tex,
+                        ..Default::default()
+                    }];
+                } else {
+                    let tex = math
+                        .iter()
+                        .filter_map(|segment| match segment {
+                            Segment::Math { tex, .. } => Some(tex.as_str()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    block.content = vec![crate::model::Run {
+                        math: tex,
+                        ..Default::default()
+                    }];
+                }
                 doc.blocks.push(block);
+                continue;
+            }
+            if !cover_phase {
+                doc.blocks.push(Block::new(BlockType::Blank));
             }
             let _ = i;
             continue;
         }
 
-        if let Some(fig_index) = last_figure {
-            if doc
+        if let Some(fig_index) = last_figure
+            && doc
                 .blocks
                 .get(fig_index)
                 .map(|b| b.caption.is_empty())
                 .unwrap_or(false)
-                && text.starts_with('図')
-            {
-                let (label, caption) = split_label(&text, "図");
-                if let Some(block) = doc.blocks.get_mut(fig_index) {
-                    block.label = label;
-                    block.caption = caption;
-                }
-                continue;
+            && text.starts_with('図')
+        {
+            let (label, caption) = split_label(&text, "図");
+            if let Some(block) = doc.blocks.get_mut(fig_index) {
+                block.label = label;
+                block.caption = caption;
             }
+            continue;
         }
 
         if table_caption_pending {
-            if let Some(block) = doc.blocks.last_mut() {
-                if block.kind == BlockType::Table {
-                    let (label, caption) = split_label(&text, "表");
-                    block.label = label;
-                    block.caption = caption;
-                }
+            if let Some(block) = doc.blocks.last_mut()
+                && block.kind == BlockType::Table
+            {
+                let (label, caption) = split_label(&text, "表");
+                block.label = label;
+                block.caption = caption;
             }
             table_caption_pending = false;
             continue;
@@ -225,18 +258,23 @@ fn parse_document(
         }
         if text.starts_with('・') {
             let mut block = Block::new(BlockType::Bullet);
-            block.content = crate::app::runs_from_markup(text.trim_start_matches('・'));
+            block.content = segment_runs(&para.segments);
+            strip_marker_runs(&mut block.content, BlockType::Bullet);
+            trim_runs(&mut block.content);
             doc.blocks.push(block);
             continue;
         }
         if text.starts_with('（') && text.contains('）') {
             let mut block = Block::new(BlockType::List);
-            block.content = crate::app::runs_from_markup(&strip_list_marker(&text));
+            block.content = segment_runs(&para.segments);
+            strip_marker_runs(&mut block.content, BlockType::List);
+            trim_runs(&mut block.content);
             doc.blocks.push(block);
             continue;
         }
         let mut block = Block::new(BlockType::P);
-        block.content = crate::app::runs_from_plain(&text);
+        block.content = segment_runs(&para.segments);
+        trim_runs(&mut block.content);
         doc.blocks.push(block);
         last_figure = None;
     }
@@ -291,19 +329,17 @@ fn find_close(s: &str, start: usize, tag: &str) -> Option<usize> {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");
     // Self-closing paragraphs have no close tag.
-    if let Some(gt) = s[start..].find('>') {
-        if s.as_bytes().get(start + gt - 1) == Some(&b'/') {
-            return Some(start + gt + 1);
-        }
+    if let Some(gt) = s[start..].find('>')
+        && s.as_bytes().get(start + gt - 1) == Some(&b'/')
+    {
+        return Some(start + gt + 1);
     }
     let mut depth = 0i32;
     let mut i = start;
     loop {
         let next_open = find_tag(s, &open, i);
         let next_close = s[i..].find(&close).map(|x| x + i);
-        let Some(next_close) = next_close else {
-            return None;
-        };
+        let next_close = next_close?;
         match next_open {
             Some(o) if o < next_close => {
                 let end = s[o..].find('>')? + o + 1;
@@ -327,10 +363,6 @@ fn parse_para(chunk: &str) -> RawPara {
     let mut para = RawPara::default();
     let mut reader = Reader::from_str(chunk);
     reader.config_mut().trim_text(false);
-    let mut in_text = false;
-    let mut in_math_text = false;
-    let mut math_buf = String::new();
-    let mut math_depth = 0;
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
@@ -344,9 +376,6 @@ fn parse_para(chunk: &str) -> RawPara {
                             }
                         }
                     }
-                    b"w:t" => in_text = true,
-                    b"m:oMath" => math_depth += 1,
-                    b"m:t" => in_math_text = true,
                     b"wp:extent" => {
                         for attr in e.attributes().flatten() {
                             if attr.key.as_ref() == b"cx" {
@@ -367,32 +396,141 @@ fn parse_para(chunk: &str) -> RawPara {
                     _ => {}
                 }
             }
-            Ok(Event::Text(t)) => {
-                let value = t.unescape().map(|c| c.to_string()).unwrap_or_default();
-                if in_math_text {
-                    math_buf.push_str(&value);
-                } else if in_text {
-                    para.text.push_str(&value);
-                }
-            }
-            Ok(Event::End(e)) => match e.name().as_ref() {
-                b"w:t" => in_text = false,
-                b"m:t" => in_math_text = false,
-                b"m:oMath" => {
-                    math_depth -= 1;
-                    if math_depth == 0 && !math_buf.trim().is_empty() {
-                        para.math_tex.push(math_buf.clone());
-                        math_buf.clear();
-                    }
-                }
-                _ => {}
-            },
             Ok(Event::Eof) => break,
             Err(_) => break,
             _ => {}
         }
     }
+    para.segments = collect_segments(chunk);
+    for segment in &para.segments {
+        if let Segment::Text(text) = segment {
+            para.text.push_str(text);
+        }
+    }
     para
+}
+
+/// Extracts text and math (OMML) pieces of a paragraph in document order.
+fn collect_segments(chunk: &str) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    loop {
+        let next = [
+            find_tag(chunk, "<w:t", i).map(|at| (at, 0u8)),
+            find_tag(chunk, "<m:oMathPara", i).map(|at| (at, 1u8)),
+            find_tag(chunk, "<m:oMath", i).map(|at| (at, 2u8)),
+        ];
+        let Some((start, kind)) = next.into_iter().flatten().min_by_key(|(at, _)| *at) else {
+            break;
+        };
+        match kind {
+            0 => {
+                let Some(gt) = chunk[start..].find('>') else {
+                    break;
+                };
+                let content_start = start + gt + 1;
+                if content_start >= 2 && chunk.as_bytes().get(content_start - 2) == Some(&b'/') {
+                    i = content_start;
+                    continue;
+                }
+                let Some(close) = chunk[content_start..].find("</w:t>") else {
+                    break;
+                };
+                let text = &chunk[content_start..content_start + close];
+                if !text.is_empty() {
+                    out.push(Segment::Text(unescape_xml(text)));
+                }
+                i = content_start + close + "</w:t>".len();
+            }
+            1 => {
+                let Some(end) = find_close(chunk, start, "m:oMathPara") else {
+                    break;
+                };
+                push_math(&mut out, &chunk[start..end]);
+                i = end;
+            }
+            _ => {
+                let Some(end) = find_close(chunk, start, "m:oMath") else {
+                    break;
+                };
+                push_math(&mut out, &chunk[start..end]);
+                i = end;
+            }
+        }
+    }
+    out
+}
+
+fn push_math(out: &mut Vec<Segment>, raw: &str) {
+    let tex = crate::docx::omml::to_tex(raw);
+    out.push(Segment::Math {
+        tex,
+        omml: raw.to_string(),
+    });
+}
+
+fn unescape_xml(text: &str) -> String {
+    quick_xml::escape::unescape(text)
+        .map(|value| value.into_owned())
+        .unwrap_or_else(|_| text.to_string())
+}
+
+fn segment_runs(segments: &[Segment]) -> Vec<crate::model::Run> {
+    use crate::model::Run;
+    let mut runs: Vec<Run> = Vec::new();
+    for segment in segments {
+        match segment {
+            Segment::Text(text) => {
+                if text.is_empty() {
+                    continue;
+                }
+                if let Some(last) = runs.last_mut().filter(|run| run.math.is_empty()) {
+                    last.text.push_str(text);
+                    continue;
+                }
+                runs.push(Run {
+                    text: text.clone(),
+                    ..Default::default()
+                });
+            }
+            Segment::Math { tex, omml } => {
+                runs.push(Run {
+                    math: tex.clone(),
+                    omml: omml.clone(),
+                    omml_tex: tex.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    runs
+}
+
+fn strip_marker_runs(runs: &mut [crate::model::Run], kind: BlockType) {
+    for run in runs {
+        if !run.math.is_empty() {
+            continue;
+        }
+        match kind {
+            BlockType::Bullet => {
+                run.text = run.text.trim_start_matches('・').trim_start().to_string();
+            }
+            BlockType::List => {
+                run.text = strip_list_marker(run.text.trim_start());
+            }
+            _ => {}
+        }
+        break;
+    }
+}
+
+fn trim_runs(runs: &mut [crate::model::Run]) {
+    if let Some(first) = runs.first_mut().filter(|run| run.math.is_empty()) {
+        first.text = first.text.trim_start().to_string();
+    }
+    if let Some(last) = runs.last_mut().filter(|run| run.math.is_empty()) {
+        last.text = last.text.trim_end().to_string();
+    }
 }
 
 fn parse_table(chunk: &str) -> Option<Block> {
@@ -401,34 +539,9 @@ fn parse_table(chunk: &str) -> Option<Block> {
     for tr in trs {
         let mut row = Vec::new();
         for tc in split_by(&tr, "<w:tc", "w:tc") {
-            let mut text = String::new();
-            let mut reader = Reader::from_str(&tc);
-            let mut in_text = false;
-            loop {
-                match reader.read_event() {
-                    Ok(Event::Start(e)) => {
-                        if e.name().as_ref() == b"w:t" {
-                            in_text = true;
-                        }
-                    }
-                    Ok(Event::End(e)) => {
-                        if e.name().as_ref() == b"w:t" {
-                            in_text = false;
-                        }
-                    }
-                    Ok(Event::Text(t)) => {
-                        if in_text {
-                            if let Ok(v) = t.unescape() {
-                                text.push_str(&v);
-                            }
-                        }
-                    }
-                    Ok(Event::Eof) => break,
-                    Err(_) => break,
-                    _ => {}
-                }
-            }
-            row.push(crate::app::runs_from_plain(text.trim()));
+            let mut runs = segment_runs(&collect_segments(&tc));
+            trim_runs(&mut runs);
+            row.push(runs);
         }
         rows.push(row);
     }

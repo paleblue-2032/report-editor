@@ -3,18 +3,45 @@
 
 #[derive(Debug, Clone)]
 pub enum Node {
-    Text { s: String, italic: bool, upright: bool, bold: bool },
+    Text {
+        s: String,
+        italic: bool,
+        upright: bool,
+        bold: bool,
+    },
     Seq(Vec<Node>),
     Frac(Box<Node>, Box<Node>),
-    Sqrt { index: Option<Box<Node>>, body: Box<Node> },
-    Script { base: Box<Node>, sup: Option<Box<Node>>, sub: Option<Box<Node>> },
-    Nary { op: String, under: Option<Box<Node>>, over: Option<Box<Node>>, limits_below: bool },
-    Delim { open: String, close: String, body: Box<Node> },
-    Accent { kind: String, body: Box<Node> },
+    Sqrt {
+        index: Option<Box<Node>>,
+        body: Box<Node>,
+    },
+    Script {
+        base: Box<Node>,
+        sup: Option<Box<Node>>,
+        sub: Option<Box<Node>>,
+    },
+    Nary {
+        op: String,
+        under: Option<Box<Node>>,
+        over: Option<Box<Node>>,
+        limits_below: bool,
+    },
+    Delim {
+        open: String,
+        close: String,
+        body: Box<Node>,
+    },
+    Accent {
+        kind: String,
+        body: Box<Node>,
+    },
 }
 
 pub fn parse(src: &str) -> Node {
-    let mut p = Parser { chars: src.chars().collect(), pos: 0 };
+    let mut p = Parser {
+        chars: src.chars().collect(),
+        pos: 0,
+    };
     let seq = p.parse_seq(None);
     Node::Seq(seq)
 }
@@ -107,7 +134,10 @@ impl Parser {
                     index = Some(Box::new(Node::Seq(seq)));
                 }
                 let body = self.parse_group();
-                Node::Sqrt { index, body: Box::new(body) }
+                Node::Sqrt {
+                    index,
+                    body: Box::new(body),
+                }
             }
             "sum" | "prod" => {
                 let op = if name == "prod" { "∏" } else { "∑" };
@@ -134,29 +164,56 @@ impl Parser {
             "left" => self.parse_left_right(),
             "vec" | "bar" | "hat" | "dot" | "ddot" | "tilde" => {
                 let body = self.parse_group();
-                Node::Accent { kind: name, body: Box::new(body) }
+                Node::Accent {
+                    kind: name,
+                    body: Box::new(body),
+                }
             }
             "mathrm" | "operatorname" => {
                 let body = self.parse_group();
-                Node::Text { s: flatten(&body), italic: false, upright: true, bold: false }
+                Node::Text {
+                    s: flatten(&body),
+                    italic: false,
+                    upright: true,
+                    bold: false,
+                }
             }
             "text" => {
                 let body = self.parse_group();
-                Node::Text { s: flatten(&body), italic: false, upright: true, bold: false }
+                Node::Text {
+                    s: flatten(&body),
+                    italic: false,
+                    upright: true,
+                    bold: false,
+                }
             }
             "mathbf" => {
                 let body = self.parse_group();
-                Node::Text { s: flatten(&body), italic: false, upright: false, bold: true }
+                Node::Text {
+                    s: flatten(&body),
+                    italic: false,
+                    upright: false,
+                    bold: true,
+                }
             }
             "alpha" | "beta" | "gamma" | "delta" | "epsilon" | "zeta" | "eta" | "theta"
-            | "iota" | "kappa" | "lambda" | "mu" | "nu" | "xi" | "pi" | "rho" | "sigma"
-            | "tau" | "upsilon" | "phi" | "chi" | "psi" | "omega" | "Gamma" | "Delta"
-            | "Theta" | "Lambda" | "Xi" | "Pi" | "Sigma" | "Phi" | "Psi" | "Omega" => {
-                Node::Text { s: greek(&name).into(), italic: true, upright: false, bold: false }
-            }
+            | "iota" | "kappa" | "lambda" | "mu" | "nu" | "xi" | "pi" | "rho" | "sigma" | "tau"
+            | "upsilon" | "phi" | "chi" | "psi" | "omega" | "Gamma" | "Delta" | "Theta"
+            | "Lambda" | "Xi" | "Pi" | "Sigma" | "Phi" | "Psi" | "Omega" => Node::Text {
+                s: greek(&name).into(),
+                italic: true,
+                upright: false,
+                bold: false,
+            },
             "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "log" | "ln" | "exp" | "max"
-            | "min" | "arg" | "deg" | "det" | "dim" | "gcd" | "ker" | "sinh" | "cosh"
-            | "tanh" => Node::Text { s: name.clone(), italic: false, upright: true, bold: false },
+            | "min" | "arg" | "deg" | "det" | "dim" | "gcd" | "ker" | "sinh" | "cosh" | "tanh" => {
+                Node::Text {
+                    s: name.clone(),
+                    italic: false,
+                    upright: true,
+                    bold: false,
+                }
+            }
             "cdot" => sym("⋅"),
             "times" => sym("×"),
             "div" => sym("÷"),
@@ -185,7 +242,12 @@ impl Parser {
             "{" => sym("{"),
             "}" => sym("}"),
             "|" => sym("‖"),
-            _ => Node::Text { s: name.clone(), italic: false, upright: true, bold: false },
+            _ => Node::Text {
+                s: name.clone(),
+                italic: false,
+                upright: true,
+                bold: false,
+            },
         };
         Some(node)
     }
@@ -201,7 +263,12 @@ impl Parser {
             self.pos += 1;
             over = Some(Box::new(self.parse_group()));
         }
-        Node::Nary { op: op.into(), under, over, limits_below: !side_limits }
+        Node::Nary {
+            op: op.into(),
+            under,
+            over,
+            limits_below: !side_limits,
+        }
     }
 
     fn parse_left_right(&mut self) -> Node {
@@ -229,7 +296,11 @@ impl Parser {
                             Some(c) => delim_char(c),
                             None => ")".to_string(),
                         };
-                        return Node::Delim { open, close, body: Box::new(Node::Seq(body)) };
+                        return Node::Delim {
+                            open,
+                            close,
+                            body: Box::new(Node::Seq(body)),
+                        };
                     }
                     self.pos = save;
                 }
@@ -240,7 +311,11 @@ impl Parser {
                 None => break,
             }
         }
-        Node::Delim { open, close: ")".into(), body: Box::new(Node::Seq(body)) }
+        Node::Delim {
+            open,
+            close: ")".into(),
+            body: Box::new(Node::Seq(body)),
+        }
     }
 
     fn parse_atom(&mut self) -> Option<Node> {
@@ -288,14 +363,23 @@ impl Parser {
             break;
         }
         if sup.is_some() || sub.is_some() {
-            return Some(Node::Script { base: Box::new(base), sup, sub });
+            return Some(Node::Script {
+                base: Box::new(base),
+                sup,
+                sub,
+            });
         }
         Some(base)
     }
 }
 
 fn sym(s: &str) -> Node {
-    Node::Text { s: s.into(), italic: false, upright: false, bold: false }
+    Node::Text {
+        s: s.into(),
+        italic: false,
+        upright: false,
+        bold: false,
+    }
 }
 
 fn delim_char(c: char) -> String {
@@ -322,13 +406,40 @@ fn flatten(node: &Node) -> String {
 
 fn greek(name: &str) -> &'static str {
     match name {
-        "alpha" => "α", "beta" => "β", "gamma" => "γ", "delta" => "δ", "epsilon" => "ε",
-        "zeta" => "ζ", "eta" => "η", "theta" => "θ", "iota" => "ι", "kappa" => "κ",
-        "lambda" => "λ", "mu" => "μ", "nu" => "ν", "xi" => "ξ", "pi" => "π", "rho" => "ρ",
-        "sigma" => "σ", "tau" => "τ", "upsilon" => "υ", "phi" => "φ", "chi" => "χ",
-        "psi" => "ψ", "omega" => "ω", "Gamma" => "Γ", "Delta" => "Δ", "Theta" => "Θ",
-        "Lambda" => "Λ", "Xi" => "Ξ", "Pi" => "Π", "Sigma" => "Σ", "Phi" => "Φ",
-        "Psi" => "Ψ", "Omega" => "Ω", _ => "",
+        "alpha" => "α",
+        "beta" => "β",
+        "gamma" => "γ",
+        "delta" => "δ",
+        "epsilon" => "ε",
+        "zeta" => "ζ",
+        "eta" => "η",
+        "theta" => "θ",
+        "iota" => "ι",
+        "kappa" => "κ",
+        "lambda" => "λ",
+        "mu" => "μ",
+        "nu" => "ν",
+        "xi" => "ξ",
+        "pi" => "π",
+        "rho" => "ρ",
+        "sigma" => "σ",
+        "tau" => "τ",
+        "upsilon" => "υ",
+        "phi" => "φ",
+        "chi" => "χ",
+        "psi" => "ψ",
+        "omega" => "ω",
+        "Gamma" => "Γ",
+        "Delta" => "Δ",
+        "Theta" => "Θ",
+        "Lambda" => "Λ",
+        "Xi" => "Ξ",
+        "Pi" => "Π",
+        "Sigma" => "Σ",
+        "Phi" => "Φ",
+        "Psi" => "Ψ",
+        "Omega" => "Ω",
+        _ => "",
     }
 }
 
@@ -342,6 +453,15 @@ pub fn to_typst(node: &Node) -> String {
     out.trim().to_string()
 }
 
+fn is_simple_base(node: &Node) -> bool {
+    match node {
+        Node::Text { s, .. } => s.chars().count() == 1,
+        Node::Delim { .. } => true,
+        Node::Seq(list) if list.len() == 1 => is_simple_base(&list[0]),
+        _ => false,
+    }
+}
+
 fn write_typst(out: &mut String, node: &Node) {
     match node {
         Node::Text { s, .. } => {
@@ -349,7 +469,12 @@ fn write_typst(out: &mut String, node: &Node) {
             if s.chars().all(|c| c.is_ascii_alphabetic()) && s.len() > 1 {
                 out.push_str(&format!("\"{escaped}\""));
             } else {
-                out.push_str(&escaped.replace(' ', "\\ "));
+                for (i, part) in escaped.split(' ').enumerate() {
+                    if i > 0 {
+                        out.push_str(" thin ");
+                    }
+                    out.push_str(part);
+                }
             }
         }
         Node::Seq(list) => {
@@ -381,9 +506,13 @@ fn write_typst(out: &mut String, node: &Node) {
             }
         }
         Node::Script { base, sup, sub } => {
-            out.push('(');
-            write_typst(out, base);
-            out.push(')');
+            if is_simple_base(base) {
+                write_typst(out, base);
+            } else {
+                out.push('(');
+                write_typst(out, base);
+                out.push(')');
+            }
             if let Some(sub) = sub {
                 out.push('_');
                 out.push('(');
@@ -397,7 +526,12 @@ fn write_typst(out: &mut String, node: &Node) {
                 out.push(')');
             }
         }
-        Node::Nary { op, under, over, limits_below } => {
+        Node::Nary {
+            op,
+            under,
+            over,
+            limits_below,
+        } => {
             let typst_op = match op.as_str() {
                 "∑" => "sum",
                 "∏" => "product",
@@ -468,10 +602,14 @@ pub fn to_omml(node: &Node) -> String {
 }
 
 pub fn to_omml_para(node: &Node) -> String {
-    format!("<m:oMathPara><m:oMath>{}</m:oMath></m:oMathPara>", omml_node(node))
+    format!(
+        "<m:oMathPara><m:oMath>{}</m:oMath></m:oMathPara>",
+        omml_node(node)
+    )
 }
 
-const OMML_RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>"#;
+const OMML_RPR: &str =
+    r#"<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>"#;
 
 fn omml_run(text: &str, props: &str) -> String {
     if text.is_empty() {
@@ -489,7 +627,9 @@ fn ctrl() -> String {
 
 fn omml_node(node: &Node) -> String {
     match node {
-        Node::Text { s, upright, bold, .. } => {
+        Node::Text {
+            s, upright, bold, ..
+        } => {
             let mut props = String::new();
             if *upright {
                 props.push_str(r#"<m:rPr><m:sty m:val="p"/></m:rPr>"#);
@@ -544,7 +684,9 @@ fn omml_node(node: &Node) -> String {
                 (None, None) => omml_node(base),
             }
         }
-        Node::Nary { op, under, over, .. } => {
+        Node::Nary {
+            op, under, over, ..
+        } => {
             let chr = match op.as_str() {
                 "∑" | "∏" | "∫" | "∮" => op.as_str(),
                 _ => {

@@ -26,6 +26,12 @@ impl DialogState {
     }
 }
 
+impl Default for DialogState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn dialog(app: &mut App, ctx: &egui::Context) {
     if !app.dialog.open {
         return;
