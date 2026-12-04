@@ -1,4 +1,5 @@
 /target
+/.commandcode/
 /.vm
 *.exe
 *.report.json
